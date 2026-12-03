@@ -32,7 +32,7 @@ When a write touches persistent state that has been archived, the transaction re
 
 ## Redeem a transfer
 
-The manager pays only a recipient recorded on the core address registry, because an NTT message carries the recipient's one-way `hash_address`. When a transfer names the payer of `redeem` as its recipient and the registry has no entry for it, `redeem` first yields a `recordAddress` transaction for the payer. Any other recipient, such as a `C…` contract or a transfer someone else redeems, has to be recorded first with `recordAddress`.
+The manager pays only a recipient recorded on the core address registry, because an NTT message carries the recipient's one-way `hash_address`. When a transfer names the payer of `redeem` as its recipient and the receive simulation fails with `RecipientNotRegistered`, `redeem` yields a `recordAddress` transaction for the payer and then the receive again. The transceiver checks the VAA and replay, and the manager checks the peer and the threshold, before the manager resolves the recipient. So `redeem` yields no `recordAddress` for a VAA that fails one of those checks or has not yet met the threshold. Any other recipient, such as a `C…` contract or a transfer someone else redeems, has to be recorded first with `recordAddress`.
 
 Submit each transaction `redeem` yields and wait until it lands before you resume the generator, as `signSendWait` does. A receive simulated before the record lands fails with the `RecipientNotRegistered` guidance.
 

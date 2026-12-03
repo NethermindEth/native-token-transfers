@@ -754,58 +754,56 @@ describe("StellarNtt.redeem", () => {
       },
     },
   });
-  const notRecorded = () => {
-    throw new Error("HostError: Error(Contract, #43)");
-  };
   const receive = {
     contract: TRANSCEIVER,
     method: "receive_message",
     args: [Buffer.from(serialize(toPayer))],
   };
+  /**
+   * Creates a binding whose first simulation fails with `codes` and whose
+   * later ones pass.
+   */
+  const failingOnce = (...codes: number[]) => {
+    let failed = false;
+    return new StellarNtt(
+      "Testnet",
+      "Stellar",
+      {
+        ...provider,
+        prepareTransaction: async (tx: Transaction) => {
+          if (failed) return provider.prepareTransaction(tx);
+          failed = true;
+          throw new Error(
+            `HostError: ${codes.map((code) => `Error(Contract, #${code})`).join("\n")}`
+          );
+        },
+      } as unknown as SorobanRpc.Server,
+      contracts
+    );
+  };
 
-  it("records the payer before it redeems a transfer to itself", async () => {
-    overrides = { get_address_from_hash: notRecorded };
+  it("records the payer when the manager rejects the redeem for that", async () => {
     const txs = await collect(
-      ntt().redeem([toPayer], new StellarAddress(OWNER))
+      failingOnce(36, 66).redeem([toPayer], new StellarAddress(OWNER))
     );
     expect(txs.map((tx) => invocation(tx))).toEqual([
       { contract: CORE, method: "record_address", args: [OWNER] },
       receive,
     ]);
-    // The registry the manager resolves through is the core's.
-    expect(StellarPlatform.simulateRead).toHaveBeenCalledWith(
-      provider,
-      "Testnet",
-      CORE,
-      "get_address_from_hash",
-      expect.anything()
-    );
   });
 
-  it("does not record a payer the registry already holds", async () => {
-    overrides = { get_address_from_hash: OWNER };
+  it("records nothing when the receive fails for another reason", async () => {
+    const txs = failingOnce(34).redeem([toPayer], new StellarAddress(OWNER));
+    await expect(txs.next()).rejects.toThrow("ReplayDetected");
+  });
+
+  it("yields only the receive when it simulates", async () => {
+    // As with a threshold above 1, which returns before the manager resolves
+    // the recipient.
     const txs = await collect(
       ntt().redeem([toPayer], new StellarAddress(OWNER))
     );
     expect(txs.map((tx) => invocation(tx))).toEqual([receive]);
-  });
-
-  it("rejects with a registry read that fails for another reason", async () => {
-    overrides = {
-      get_address_from_hash: () => {
-        throw new Error("connection refused");
-      },
-    };
-    const txs = ntt().redeem([toPayer], new StellarAddress(OWNER));
-    await expect(txs.next()).rejects.toThrow("connection refused");
-  });
-
-  it("reads no registry entry for a recipient that is not the payer", async () => {
-    overrides = { get_address_from_hash: notRecorded };
-    await expect(
-      collect(ntt().redeem([attestation], new StellarAddress(OWNER)))
-    ).resolves.toHaveLength(1);
-    expect(calls.map((c) => c.method)).not.toContain("get_address_from_hash");
   });
 
   it("hands each VAA to the transceiver in its own transaction", async () => {
@@ -822,24 +820,10 @@ describe("StellarNtt.redeem", () => {
   });
 
   /** The error a redeem fails with when its simulation reports `codes`. */
-  const rejectedWith = async (...codes: number[]) => {
-    const failing = new StellarNtt(
-      "Testnet",
-      "Stellar",
-      {
-        ...provider,
-        prepareTransaction: async () => {
-          throw new Error(
-            `HostError: ${codes.map((code) => `Error(Contract, #${code})`).join("\n")}`
-          );
-        },
-      } as unknown as SorobanRpc.Server,
-      contracts
-    );
-    return (await collect(
-      failing.redeem([attestation], new StellarAddress(OWNER))
+  const rejectedWith = async (...codes: number[]) =>
+    (await collect(
+      failingOnce(...codes).redeem([attestation], new StellarAddress(OWNER))
     ).catch((error: Error) => error)) as Error;
-  };
 
   it("points a rejected message at the address registry", async () => {
     // `flatten_call` masks the manager's own error as `ManagerRejectedMessage`,

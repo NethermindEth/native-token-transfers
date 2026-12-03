@@ -33,8 +33,11 @@ import type {
   StellarChains,
   StellarPlatformType,
 } from "@wormhole-foundation/sdk-stellar";
-import { AddressNotFoundError, resolveAddress } from "./address.js";
-import { decodeContractError } from "./errors.js";
+import {
+  RECIPIENT_NOT_REGISTERED,
+  contractErrorCodes,
+  decodeContractError,
+} from "./errors.js";
 import type { ContractErrorSpace } from "./errors.js";
 import {
   addressArg,
@@ -753,11 +756,12 @@ export class StellarNtt<N extends Network, C extends StellarChains>
    * replay protection, so the caller can resume a batch that fails part-way.
    *
    * The manager pays only a recipient recorded on the core address registry.
-   * When a transfer names `payer` as its recipient and the registry has no
-   * entry for it, this first yields the {@link recordAddress} transaction, as
-   * Solana's `redeem` creates the payer's token account. Any other recipient
-   * has to be recorded first. Submit each yielded transaction and wait until
-   * it lands before resuming the generator, as `signSendWait` does: a receive
+   * When the receive simulation fails with `RecipientNotRegistered` for a
+   * transfer that names `payer` as its recipient, this yields the
+   * {@link recordAddress} transaction and then the receive again, as Solana's
+   * `redeem` creates the payer's token account. Any other recipient has to be
+   * recorded first. Submit each yielded transaction and wait until it lands
+   * before resuming the generator, as `signSendWait` does: a receive
    * simulated before the record lands fails with the
    * `RecipientNotRegistered` guidance.
    */
@@ -768,21 +772,19 @@ export class StellarNtt<N extends Network, C extends StellarChains>
     const transceiver = this.transceiver(0);
     const from = new StellarAddress(this.source(payer, "the payer"));
     for (const attestation of attestations) {
-      const recipient = managerMessage(attestation)[1].payload.recipientAddress;
-      if (from.equals(recipient)) {
-        try {
-          await resolveAddress(
-            this.provider,
-            this.network,
-            this.coreAddress,
-            recipient
-          );
-        } catch (error) {
-          if (!(error instanceof AddressNotFoundError)) throw error;
-          yield* this.recordAddress(from as AccountAddress<C>, from);
-        }
+      try {
+        yield* transceiver.receive(attestation, payer);
+      } catch (error) {
+        // The manager resolves the recipient only after the VAA, peer, replay
+        // and threshold checks pass, so a VAA they reject never gets a record.
+        if (
+          !contractErrorCodes(error).includes(RECIPIENT_NOT_REGISTERED) ||
+          !from.equals(managerMessage(attestation)[1].payload.recipientAddress)
+        )
+          throw error;
+        yield* this.recordAddress(from as AccountAddress<C>, from);
+        yield* transceiver.receive(attestation, payer);
       }
-      yield* transceiver.receive(attestation, payer);
     }
   }
 
