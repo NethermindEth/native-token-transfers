@@ -37,7 +37,6 @@ const PAYEE_CONTRACT =
 
 const contracts = {
   coreBridge: CORE,
-  executor: EXECUTOR,
   ntt: {
     manager: MANAGER,
     token: TOKEN,
@@ -263,43 +262,10 @@ describe("StellarNttWithExecutor transfer", () => {
     );
   });
 
-  it("rejects a configured wrapper or executor that is not a contract id", () => {
+  it("rejects a configured wrapper that is not a contract id", () => {
     expect(() => executor(SENDER)).toThrow(
       "wrapperAddress for Stellar is not a contract id"
     );
-    expect(
-      () =>
-        new StellarNttWithExecutor(
-          "Testnet",
-          "Stellar",
-          provider,
-          { ...contracts, executor: SENDER },
-          WRAPPER
-        )
-    ).toThrow("contracts.executor for Stellar is not a contract id");
-  });
-
-  it("refuses to guess the executor the wrapper was built with", async () => {
-    // The table has no entry either, and the executor is resolved before the
-    // payee lookup, so nothing reaches the rpc.
-    const { executor: _, ...unconfigured } = contracts;
-    const txs = new StellarNttWithExecutor(
-      "Testnet",
-      "Stellar",
-      provider,
-      unconfigured,
-      WRAPPER
-    ).transfer(
-      SENDER as unknown as AccountAddress<"Stellar">,
-      destination,
-      AMOUNT,
-      quote(),
-      ntt()
-    );
-    await expect(txs.next()).rejects.toThrow(
-      "No executor configured for Stellar on Testnet"
-    );
-    expect(probed).toEqual([]);
   });
 });
 
@@ -335,30 +301,21 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
     children: [move(TOKEN, MANAGER, bridged), move(XLM, TRANSCEIVER, 100n)],
   });
 
-  /** The executor's `request_execution`, paying `fees` below it. */
-  const execution = (...fees: AuthorizedCall[]): AuthorizedCall => ({
-    contract: EXECUTOR,
-    method: "request_execution",
-    args: [],
-    children: fees,
-  });
-
   const referrerFee = move(TOKEN, REFERRER, 5_000n);
-  const relayFee = move(XLM, PAYEE_ACCOUNT, 2_500_000n);
+  const relayFee = move(XLM, WRAPPER, 2_500_000n);
 
   /**
    * What the sender authorizes below the wrapper call: the referrer fee, the
-   * manager transfer, and the executor's relay fee.
+   * manager transfer, and the executor's relay fee paid to the wrapper.
    */
   const tree = (): AuthorizedCall[] => [
     referrerFee,
     managerTransfer(995_000n),
-    execution(relayFee),
+    relayFee,
   ];
 
   /** The policy `transfer` hands to `prepare`. */
-  const policy = async () => {
-    const manager = ntt();
+  const policy = async (manager = ntt()) => {
     const prepare = jest.spyOn(manager, "prepare");
     await executor(WRAPPER)
       .transfer(
@@ -377,7 +334,7 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
     // A tree with no referrer fee, as at zero dbps, bridges the whole amount;
     // the quote's dbps only bound the fee from above.
     await expect(
-      (await policy())([managerTransfer(AMOUNT), execution(relayFee)])
+      (await policy())([managerTransfer(AMOUNT), relayFee])
     ).resolves.toBeUndefined();
   });
 
@@ -394,18 +351,14 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
       const changed = [...args];
       changed[index] = value;
       await expect(
-        check([
-          referrerFee,
-          managerTransfer(995_000n, changed),
-          execution(relayFee),
-        ])
+        check([referrerFee, managerTransfer(995_000n, changed), relayFee])
       ).rejects.toThrow(/manager transfer is not the one this call requests/);
     }
   });
 
   it("requires exactly one manager transfer", async () => {
     const check = await policy();
-    await expect(check([referrerFee, execution(relayFee)])).rejects.toThrow(
+    await expect(check([referrerFee, relayFee])).rejects.toThrow(
       "The auth tree holds no manager transfer"
     );
     await expect(
@@ -413,7 +366,7 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
         move(TOKEN, REFERRER, 0n),
         managerTransfer(500_000n),
         managerTransfer(500_000n),
-        execution(relayFee),
+        relayFee,
       ])
     ).rejects.toThrow("The auth tree holds a second manager transfer");
   });
@@ -424,18 +377,14 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
       check([
         move(TOKEN, REFERRER, 5_001n),
         managerTransfer(995_000n),
-        execution(relayFee),
+        relayFee,
       ])
     ).rejects.toThrow(
       "The auth tree bridges 995000 and pays the referrer 5001, not the 1000000 sent"
     );
     // The quote's 500 dbps of 1_000_000 allow a referrer fee of 5_000 at most.
     await expect(
-      check([
-        move(TOKEN, REFERRER, 999_999n),
-        managerTransfer(1n),
-        execution(relayFee),
-      ])
+      check([move(TOKEN, REFERRER, 999_999n), managerTransfer(1n), relayFee])
     ).rejects.toThrow(
       "The auth tree pays the referrer 999999, above 500 dbps of the 1000000 sent"
     );
@@ -447,7 +396,7 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
           ...managerTransfer(995_000n),
           children: [move(TOKEN, MANAGER, AMOUNT)],
         },
-        execution(relayFee),
+        relayFee,
       ])
     ).rejects.toThrow(/1000000 of the token, above the 995000/);
     // A negative referrer fee would let the bridged amount exceed `amount`.
@@ -455,19 +404,15 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
       check([
         move(TOKEN, REFERRER, -1n),
         managerTransfer(AMOUNT + 1n),
-        execution(relayFee),
+        relayFee,
       ])
     ).rejects.toThrow(`The auth tree moves -1 of ${TOKEN}`);
   });
 
-  it("pays the referrer and the payee only", async () => {
+  it("pays the referrer and the wrapper only", async () => {
     const check = await policy();
     await expect(
-      check([
-        move(TOKEN, OTHER, 5_000n),
-        managerTransfer(995_000n),
-        execution(relayFee),
-      ])
+      check([move(TOKEN, OTHER, 5_000n), managerTransfer(995_000n), relayFee])
     ).rejects.toThrow(
       `The auth tree moves ${TOKEN} from ${SENDER} to ${OTHER}`
     );
@@ -475,9 +420,9 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
       check([
         referrerFee,
         managerTransfer(995_000n),
-        execution(move(XLM, OTHER, 2_500_000n)),
+        move(XLM, OTHER, 2_500_000n),
       ])
-    ).rejects.toThrow(`The auth tree moves ${XLM} from ${SENDER} to ${OTHER}`);
+    ).rejects.toThrow(`Unexpected call in the auth tree: ${XLM}.transfer`);
   });
 
   it("bounds the relay fee by the quote and pays it only in XLM", async () => {
@@ -486,35 +431,54 @@ describe("StellarNttWithExecutor transfer auth bounds", () => {
       check([
         referrerFee,
         managerTransfer(995_000n),
-        execution(move(XLM, PAYEE_ACCOUNT, 2_500_001n)),
+        move(XLM, WRAPPER, 2_500_001n),
       ])
     ).rejects.toThrow(
       "The auth tree pays the executor 2500001 stroops, above the 2500000 quoted"
     );
     await expect(
-      check([
-        referrerFee,
-        managerTransfer(995_000n),
-        execution(move(TOKEN, PAYEE_ACCOUNT, 1n)),
-      ])
-    ).rejects.toThrow(`Unexpected call in the auth tree: ${TOKEN}.transfer`);
+      check([referrerFee, managerTransfer(995_000n), move(TOKEN, WRAPPER, 1n)])
+    ).rejects.toThrow(
+      `The auth tree moves ${TOKEN} from ${SENDER} to ${WRAPPER}`
+    );
   });
 
-  it("calls only the executor the wrapper was built with", async () => {
+  it("authorizes no executor call of the sender's", async () => {
+    // A request the sender signs names the manager sequence, so another
+    // transfer landing first would make the signed tree stale.
     const check = await policy();
     await expect(
       check([
         referrerFee,
         managerTransfer(995_000n),
-        { ...execution(relayFee), contract: OTHER },
+        {
+          contract: EXECUTOR,
+          method: "request_execution",
+          args: [],
+          children: [move(XLM, PAYEE_ACCOUNT, 2_500_000n)],
+        },
       ])
     ).rejects.toThrow(
-      `Unexpected call in the auth tree: ${OTHER}.request_execution`
+      `Unexpected call in the auth tree: ${EXECUTOR}.request_execution`
     );
-    // XLM moved by the wrapper itself rather than by the executor.
-    await expect(check([...tree(), move(XLM, REFERRER, 1n)])).rejects.toThrow(
-      `Unexpected call in the auth tree: ${XLM}.transfer`
-    );
+  });
+
+  it("tells the relay fee from an XLM referrer fee by its recipient", async () => {
+    // With XLM as the token, both fees are native transfers out of the sender.
+    const manager = new StellarNtt("Testnet", "Stellar", provider, {
+      ...contracts,
+      ntt: { ...contracts.ntt, token: XLM },
+    });
+    await expect(
+      (await policy(manager))([
+        move(XLM, REFERRER, 5_000n),
+        {
+          ...managerTransfer(995_000n),
+          children: [move(XLM, MANAGER, 995_000n)],
+        },
+        relayFee,
+      ])
+    ).resolves.toBeUndefined();
   });
 });
 

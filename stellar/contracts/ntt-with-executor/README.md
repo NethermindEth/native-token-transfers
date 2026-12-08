@@ -30,7 +30,8 @@ Without this wrapper, a Stellar-originated NTT transfer has no standard way to b
 auto-relayed: the transfer emits a Wormhole message, but nothing pays a provider
 to deliver it. `NttWithExecutor` mirrors the EVM `NttManagerWithExecutor` and
 Solana `example_ntt_with_executor` shims — it orchestrates both halves under the
-sender's authorization and takes **no custody** of tokens.
+sender's authorization. It takes no custody of the transfer token, and holds the
+executor's XLM fee only within the call.
 
 A single deployment serves every manager on the chain: the executor is bound once
 at construction, while the NTT manager is a per-call argument.
@@ -69,17 +70,21 @@ Sender              NttWithExecutor            Manager / Token / Executor
   │                        │        should_queue = false)  │
   │                        │─────────────────────────────> │  → sequence
   │                        │                               │
+  │                        │   xlm.transfer(exec.amount)   │
+  │                        │─────────────────────────────> │  sender → wrapper
+  │                        │                               │
   │                        │ executor.request_execution(   │
-  │                        │   dst=peer, payer=sender,     │
+  │                        │   dst=peer, payer=wrapper,    │
   │                        │   ERN1(sequence), quote, ...)  │
   │                        │─────────────────────────────> │  pulls XLM fee
   │<───────────────────────┤                               │
   │        sequence        │                               │
 ```
 
-All token movements — the optional referrer fee, the manager's lock/burn and
-transceiver fees, and the executor's XLM fee — settle under one authorization
-tree rooted at `sender`.
+The sender's movements — the optional referrer fee, the manager's lock/burn
+and transceiver fees, and the XLM fee paid to the wrapper — settle under one
+authorization tree rooted at `sender`; the wrapper authorizes the executor's
+pull itself.
 
 ---
 
@@ -91,7 +96,9 @@ tree rooted at `sender`.
 __constructor(env: Env, executor: Address)
 ```
 
-Binds the Wormhole Executor address for the contract's lifetime.
+Binds the Wormhole Executor address for the contract's lifetime. The executor
+has to charge its fee in native XLM, the only contract whose pull the wrapper
+authorizes.
 
 ### transfer
 
@@ -120,7 +127,7 @@ pub struct FeeArgs {
 
 pub struct ExecutorArgs {
     pub payee: Address,       // executor pays this, bound to the signed quote
-    pub amount: i128,         // XLM execution fee the executor pulls from sender
+    pub amount: i128,         // XLM execution fee the sender pays through the wrapper
     pub refund: Address,      // destination-chain relay refund address
     pub signed_quote: Bytes,  // opaque EQ01 quote
     pub relay_instructions: Bytes,  // opaque
@@ -170,17 +177,22 @@ Encoding delegates to `executor_requests::make_ntt_v1_request`.
 
 ## Authorization model
 
-`sender.require_auth()` roots a single authorization tree. Each sub-invocation is
-authorized under it:
+`sender.require_auth()` roots the sender's authorization tree. Each
+sub-invocation is authorized as follows:
 
-| Sub-invocation                | Auth required         |
-| ----------------------------- | --------------------- |
-| Referrer fee `token.transfer` | `sender`              |
-| `manager.transfer`            | `sender`              |
-| `executor.request_execution`  | `sender` (as `payer`) |
+| Sub-invocation                         | Auth required                                   |
+| -------------------------------------- | ----------------------------------------------- |
+| Referrer fee `token.transfer`          | `sender`                                        |
+| `manager.transfer`                     | `sender`                                        |
+| XLM fee `xlm.transfer` to the wrapper  | `sender`                                        |
+| `executor.request_execution`           | the wrapper (as `payer`), as the direct caller  |
+| The executor's `xlm.transfer` to payee | the wrapper, by `authorize_as_current_contract` |
 
-The wrapper never holds tokens; the manager receives the real user as
-`sender`, and the executor pulls the XLM fee directly from `sender`.
+The manager receives the real user as `sender`. The executor's request carries
+the manager sequence, so the wrapper, not the sender, is its `payer`: a
+sender-signed request would go stale whenever another transfer on the manager
+lands first. The wrapper's XLM balance goes up and back down by the same fee
+within the call.
 
 ---
 
