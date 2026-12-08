@@ -174,7 +174,7 @@ Two `#[repr(u32)]` `#[contracterror]` enums in [`errors.rs`](src/errors.rs). The
 | 20–23 | Wormhole core interactions and manager queries                                                |
 | 30–37 | Message decoding and attestation dispatch                                                     |
 
-Owner and pause failures, except `CannotRenounceOwnership`, do not appear in these enums. They surface from the OpenZeppelin Stellar libraries as `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
+Owner and pause failures, except `CannotRenounceOwnership`, do not appear in these enums. They surface from the OpenZeppelin Stellar libraries as `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000), or `ExpectedPause` (1001) from the manager's `set_token_admin`.
 
 ## Events
 

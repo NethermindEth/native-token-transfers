@@ -5,8 +5,9 @@ mod common;
 use common::setup_manager;
 use soroban_ntt_client::{Mode, NttManagerError};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
-    Address, BytesN, Env,
+    testutils::{Address as _, Ledger as _, MockAuth, MockAuthInvoke},
+    token::StellarAssetClient,
+    Address, BytesN, Env, IntoVal,
 };
 
 const OUR_CHAIN: u32 = 2;
@@ -150,5 +151,48 @@ fn transfer_pauser_authorization() {
     assert_eq!(
         client.try_transfer_pauser(&stranger, &Some(stranger.clone())),
         Err(Ok(NttManagerError::NotAdminOrPauser))
+    );
+}
+
+/// Paused, `set_token_admin` is rejected without the owner's auth, and the
+/// owner's auth alone moves the SAC admin from the manager to the issuer: the
+/// manager authorizes `set_admin` as its direct invoker.
+#[test]
+fn set_token_admin_hands_sac_admin_back() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (owner, token, client) = setup_manager(&env, Mode::Burning, OUR_CHAIN, u64::MAX, 3600);
+    let sac = StellarAssetClient::new(&env, &token);
+    let issuer = sac.admin();
+    sac.set_admin(&client.address);
+    client.pause(&owner);
+
+    env.mock_auths(&[]); // withhold the owner's auth
+    assert!(client.try_set_token_admin(&issuer).is_err());
+
+    env.mock_auths(&[MockAuth {
+        address: &owner,
+        invoke: &MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "set_token_admin",
+            args: (issuer.clone(),).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    client.set_token_admin(&issuer);
+    assert_eq!(sac.admin(), issuer);
+}
+
+/// `set_token_admin` trips `ExpectedPause` (1001) while the manager is not
+/// paused.
+#[test]
+fn set_token_admin_requires_pause() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (owner, _, client) = setup_manager(&env, Mode::Burning, OUR_CHAIN, u64::MAX, 3600);
+
+    assert_eq!(
+        client.try_set_token_admin(&owner),
+        Err(Err(soroban_sdk::InvokeError::Contract(1001)))
     );
 }

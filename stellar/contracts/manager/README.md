@@ -24,7 +24,7 @@ The mode is fixed at deployment and determines how custody works.
 pub enum Mode { Locking = 0, Burning = 1 }
 ```
 
-The rule that conserves supply: if the source manager locks, the destination manager must burn-and-mint, and vice versa. Both sides locking, or both minting, breaks the accounting. Locking mode only calls `transfer`, so it works with any token whose `transfer` credits exactly the amount sent; a fee-on-transfer token fails with `BadAmountAfterTransfer` (68). Burning mode calls `burn` and `mint`, so the token must let the manager mint. See [`token_ops.rs`](src/token_ops.rs) for the exact calls; on a stock Stellar Asset Contract, burning mode requires the manager to be the token administrator.
+The rule that conserves supply: if the source manager locks, the destination manager must burn-and-mint, and vice versa. Both sides locking, or both minting, breaks the accounting. Locking mode only calls `transfer`, so it works with any token whose `transfer` credits exactly the amount sent; a fee-on-transfer token fails with `BadAmountAfterTransfer` (68). Burning mode calls `burn` and `mint`, so the token must let the manager mint. See [`token_ops.rs`](src/token_ops.rs) for the exact calls; on a stock Stellar Asset Contract, burning mode requires the manager to be the token administrator. The owner can hand that role back with `set_token_admin(new_admin)` while the manager is paused; a custom token without `set_admin` controls its minters itself.
 
 ## Address resolution
 
@@ -164,6 +164,7 @@ __constructor(
 | `transfer_pauser(caller, new_pauser: Option<Address>)`  | owner or pauser | `None` clears the role                       |
 | `get_pauser() -> Option<Address>`                       | anyone          |                                              |
 | `upgrade(new_wasm_hash)`                                | owner           |                                              |
+| `set_token_admin(new_admin)`                            | owner           | paused only; calls the SAC's `set_admin`     |
 
 **Transceivers and threshold** (owner-gated setters)
 
@@ -248,7 +249,7 @@ The `NttManagerError` enum lives in [`soroban-ntt-client`](../soroban-ntt-client
 | 80–84  | Attestation and redemption                                                               |
 | 85     | `CannotRenounceOwnership`                                                                |
 
-Owner and pause failures, except `CannotRenounceOwnership`, are not in this enum. They come from the OpenZeppelin Stellar libraries: `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
+Owner and pause failures, except `CannotRenounceOwnership`, are not in this enum. They come from the OpenZeppelin Stellar libraries: `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000), or `ExpectedPause` (1001) from `set_token_admin`.
 
 ## Security
 
