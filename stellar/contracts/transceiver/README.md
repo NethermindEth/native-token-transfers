@@ -83,7 +83,7 @@ Note that `recipient_chain` never enters the envelope. Cross-chain routing is im
 1. **Verify:** the Wormhole core parses and verifies the VAA (guardian signatures). Failure is `WormholeVerificationFailed`.
 2. **Known peer:** load the peer for `vaa.emitter_chain`; `PeerNotFound` or `PeerDisabled` otherwise.
 3. **Emitter match:** `peer.emitter` must equal `vaa.emitter_address`, else `UnexpectedEmitter`. This stops any other emitter on the source chain from spoofing the peer.
-4. **Decode:** `TransceiverMessage::from_bytes`; `MessageTooShort` or `InvalidTransceiverPrefix` on failure.
+4. **Decode:** `TransceiverMessage::from_bytes`; `MessageTooShort`, `InvalidTransceiverPrefix`, or `InvalidMessageLength` on failure.
 5. **Recipient match:** `recipient_manager` must equal this contract's `manager_id`, else `UnexpectedRecipientManager`. This prevents one transceiver from consuming a message addressed to a different manager.
 6. **Replay:** look up `(emitter_chain, emitter_address, sequence)`; if already consumed, `ReplayDetected`; otherwise mark it consumed.
 7. **Forward:** call `attestation_received` on the manager with the decoded `manager_payload`. A manager rejection surfaces as `ManagerRejectedMessage`.
