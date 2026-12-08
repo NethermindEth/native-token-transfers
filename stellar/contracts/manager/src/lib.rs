@@ -29,8 +29,8 @@ use stellar_access::ownable::{self, Ownable};
 use stellar_contract_utils::pausable::{self, Pausable};
 use stellar_macros::{only_owner, when_not_paused};
 use storage::{
-    AttestationEntry, InboundQueueEntry, InstanceStorage, OutboundQueueEntry, PeerEntry,
-    TransceiverEntry,
+    AttestationEntry, InboundQueueEntry, InstanceStorage, OutboundQueueEntry,
+    OutboundQueueNonceEntry, PeerEntry, TransceiverEntry,
 };
 use token_ops::{get_token_decimals, query_token_decimals};
 use transceivers::{
@@ -322,20 +322,17 @@ impl NttManagerInterface for ManagerContract {
     fn complete_queued_transfer(
         env: Env,
         payer: Address,
-        sequence: u64,
+        sender: Address,
+        id: u64,
     ) -> Result<TransferResult, NttManagerError> {
         payer.require_auth();
-        complete_outbound_queued_transfer(&env, &payer, sequence)
+        complete_outbound_queued_transfer(&env, &payer, &sender, id)
     }
 
     #[when_not_paused]
-    fn cancel_queued_transfer(
-        env: Env,
-        sender: Address,
-        sequence: u64,
-    ) -> Result<(), NttManagerError> {
+    fn cancel_queued_transfer(env: Env, sender: Address, id: u64) -> Result<(), NttManagerError> {
         sender.require_auth();
-        cancel_outbound_queued_transfer(&env, &sender, sequence)
+        cancel_outbound_queued_transfer(&env, &sender, id)
     }
 
     #[when_not_paused]
@@ -506,8 +503,16 @@ impl RateLimiterInterface for ManagerContract {
             .map(|peer| peer.inbound_rate_limit)
     }
 
-    fn get_outbound_queue_item(env: Env, sequence: u64) -> Option<OutboundQueuedTransfer> {
-        OutboundQueueEntry::new(&env, sequence).get()
+    fn get_outbound_queue_item(
+        env: Env,
+        sender: Address,
+        id: u64,
+    ) -> Option<OutboundQueuedTransfer> {
+        OutboundQueueEntry::new(&env, &sender, id).get()
+    }
+
+    fn get_outbound_queue_nonce(env: Env, sender: Address) -> u64 {
+        OutboundQueueNonceEntry::new(&env, &sender).get_or_default()
     }
 
     fn get_inbound_queue_item(env: Env, digest: BytesN<32>) -> Option<InboundQueuedTransfer> {

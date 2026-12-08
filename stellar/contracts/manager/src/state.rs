@@ -41,8 +41,10 @@ pub enum DataKey {
     TransceiverIndex(Address),
     /// Attestation bitmap for a message digest.
     Attestation(BytesN<32>),
-    /// Queued outbound transfer by sequence number.
-    OutboundQueue(u64),
+    /// Queued outbound transfer by sender and that sender's queue id.
+    OutboundQueueBySender(Address, u64),
+    /// Queue id the sender's next queued outbound transfer takes.
+    OutboundQueueNonce(Address),
     /// Queued inbound transfer by message digest.
     InboundQueue(BytesN<32>),
 }

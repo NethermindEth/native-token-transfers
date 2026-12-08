@@ -100,27 +100,23 @@ fn queued_outbound_waits_full_duration() {
     StellarAssetClient::new(&env, &token).mint(&sender, &903);
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
 
-    let sequences: [u64; 3] = std::array::from_fn(|_| {
-        client
-            .transfer(&sender, &301, &PEER_CHAIN, &recipient, &true)
-            .sequence
-    });
-    for sequence in &sequences {
-        let queued = client.get_outbound_queue_item(sequence).unwrap();
+    for id in 0..3 {
+        client.transfer(&sender, &301, &PEER_CHAIN, &recipient, &true);
+        let queued = client.get_outbound_queue_item(&sender, &id).unwrap();
         assert_eq!(queued.release_timestamp, 3600);
     }
     assert_eq!(client.get_outbound_capacity(), 300);
 
     env.ledger().set_timestamp(3599);
-    for sequence in &sequences {
+    for id in 0..3 {
         assert_eq!(
-            client.try_complete_queued_transfer(&sender, sequence),
+            client.try_complete_queued_transfer(&sender, &sender, &id),
             Err(Ok(NttManagerError::TransferNotReleasable))
         );
     }
     env.ledger().set_timestamp(3600);
-    for sequence in &sequences {
-        client.complete_queued_transfer(&sender, sequence);
+    for id in 0..3 {
+        client.complete_queued_transfer(&sender, &sender, &id);
     }
 }
 
@@ -205,8 +201,8 @@ fn completing_queued_outbound_does_not_refill_inbound() {
     MockTokenClient::new(&env, &token).mint(&sender, &1500);
 
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
-    let queued = client.transfer(&sender, &1500, &PEER_CHAIN, &recipient, &true);
-    let item = client.get_outbound_queue_item(&queued.sequence).unwrap();
+    client.transfer(&sender, &1500, &PEER_CHAIN, &recipient, &true);
+    let item = client.get_outbound_queue_item(&sender, &0).unwrap();
     env.ledger().set_timestamp(item.release_timestamp);
 
     let to = record_recipient(&env, &client, &Address::generate(&env));
@@ -214,7 +210,7 @@ fn completing_queued_outbound_does_not_refill_inbound() {
     client.attestation_received(&transceiver, &PEER_CHAIN, &peer_manager, &payload);
     assert_eq!(client.get_inbound_capacity(&PEER_CHAIN), Some(400));
 
-    client.complete_queued_transfer(&sender, &queued.sequence);
+    client.complete_queued_transfer(&sender, &sender, &0);
     assert_eq!(client.get_inbound_capacity(&PEER_CHAIN), Some(400));
 }
 

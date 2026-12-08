@@ -1,6 +1,6 @@
 //! Queued outbound transfer completes after its rate-limit window elapses.
 
-use integration_tests::deploy::{parse_i128, Stack, StackOptions};
+use integration_tests::deploy::{Stack, StackOptions};
 use integration_tests::TestContext;
 
 use crate::common::{complete_after_window, DUMMY_RECIPIENT, EVENT_TIMEOUT, PEER_ADDR, PEER_CHAIN};
@@ -46,7 +46,6 @@ fn queued_outbound_releases_after_window() {
     let queued = f
         .stack
         .transfer(&f.ctx, QUEUED_AMOUNT, PEER_CHAIN, &DUMMY_RECIPIENT, true);
-    let sequence = parse_i128(&queued["sequence"]) as u64;
     assert!(
         queued["queued"].as_bool().unwrap_or(false),
         "transfer over remaining capacity must report queued=true: got {queued}"
@@ -59,9 +58,10 @@ fn queued_outbound_releases_after_window() {
         "queued transfer must debit sender at queue time"
     );
 
-    complete_after_window(|| f.stack.try_complete_queued_transfer(&f.ctx, sequence));
+    // The admin's first queued transfer on this fresh stack takes queue id 0.
+    complete_after_window(|| f.stack.try_complete_queued_transfer(&f.ctx, 0));
 
-    let queue_item = f.stack.outbound_queue_item(&f.ctx, sequence);
+    let queue_item = f.stack.outbound_queue_item(&f.ctx, 0);
     assert!(
         queue_item.is_null(),
         "queue entry must be removed after release"

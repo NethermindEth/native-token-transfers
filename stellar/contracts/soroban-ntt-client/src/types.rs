@@ -117,6 +117,8 @@ impl AttestationResult {
 pub struct OutboundQueuedTransfer {
     /// Original sender who initiated the transfer.
     pub sender: Address,
+    /// Message sequence taken at queue time; completion sends under it.
+    pub sequence: u64,
     /// Normalized amount with dust removed.
     pub amount: TrimmedAmount,
     /// Destination Wormhole chain ID.

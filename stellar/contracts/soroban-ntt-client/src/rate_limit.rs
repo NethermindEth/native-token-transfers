@@ -1,4 +1,4 @@
-use soroban_sdk::{contractclient, contracttype, BytesN, Env};
+use soroban_sdk::{contractclient, contracttype, Address, BytesN, Env};
 
 use crate::types::{InboundQueuedTransfer, OutboundQueuedTransfer};
 
@@ -109,8 +109,15 @@ pub trait RateLimiterInterface {
     fn get_inbound_capacity(env: Env, chain_id: u32) -> Option<u64>;
     /// Returns the inbound rate limit parameters for `chain_id`, if that peer exists.
     fn get_inbound_limit_params(env: Env, chain_id: u32) -> Option<RateLimitParams>;
-    /// Returns the queued outbound transfer for `sequence`, if present.
-    fn get_outbound_queue_item(env: Env, sequence: u64) -> Option<OutboundQueuedTransfer>;
+    /// Returns `sender`'s queued outbound transfer under `id`, if present.
+    fn get_outbound_queue_item(
+        env: Env,
+        sender: Address,
+        id: u64,
+    ) -> Option<OutboundQueuedTransfer>;
+    /// Returns the queue id `sender`'s next queued outbound transfer takes.
+    /// Ids start at 0 and only `sender`'s own queued transfers advance them.
+    fn get_outbound_queue_nonce(env: Env, sender: Address) -> u64;
     /// Returns the queued inbound transfer for `digest`, if present.
     fn get_inbound_queue_item(env: Env, digest: BytesN<32>) -> Option<InboundQueuedTransfer>;
 }

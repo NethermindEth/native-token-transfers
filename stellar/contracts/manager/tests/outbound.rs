@@ -6,16 +6,20 @@ mod token;
 #[path = "common/transceiver.rs"]
 mod transceiver;
 
+use std::rc::Rc;
+
 use common::{setup_manager, setup_manager_with_token};
+use soroban_env_host::{storage::AccessType, ContractInvocationEvent};
 use soroban_ntt_client::{
     native_token, sequence_to_message_id, Mode, NttManagerError, NttManagerMessage,
-    OutboundTransferCancelled, OutboundTransferQueued, OutboundTransferRateLimited, TransferSent,
-    TrimmedAmount,
+    OutboundTransferCancelled, OutboundTransferQueued, OutboundTransferRateLimited, TransferResult,
+    TransferSent, TrimmedAmount,
 };
 use soroban_sdk::{
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Bytes, BytesN, Env, Event, IntoVal,
+    vec, Address, Bytes, BytesN, Env, Event, IntoVal, Symbol,
 };
 use stellar_ntt_manager::ManagerContractClient;
 use token::{FeeToken, FeeTokenClient, MockToken, MockTokenClient};
@@ -227,13 +231,20 @@ fn transfer_queues_when_rate_limited() {
                 current_capacity: 50,
             }
             .to_xdr(&env, &client.address),
-            OutboundTransferQueued { queue_sequence: 1 }.to_xdr(&env, &client.address),
+            OutboundTransferQueued {
+                queue_sequence: 1,
+                sender: sender.clone(),
+                id: 0,
+            }
+            .to_xdr(&env, &client.address),
         ]
     );
 
-    let queued = client.get_outbound_queue_item(&1).unwrap();
+    let queued = client.get_outbound_queue_item(&sender, &0).unwrap();
     assert_eq!(queued.amount.amount, 100);
     assert_eq!(queued.sender, sender);
+    assert_eq!(queued.sequence, 1);
+    assert_eq!(client.get_outbound_queue_nonce(&sender), 1);
     assert!(MockTransceiverClient::new(&env, &transceiver).last_sent().is_none());
     assert_eq!(TokenClient::new(&env, &token).balance(&sender), 900);
 }
@@ -325,23 +336,22 @@ fn complete_queued_transfer_releases_after_window() {
     let (_, client, _, transceiver, sender) = outbound_setup(&env, Mode::Locking, 50);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
-    let queued = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
-    let sequence = queued.sequence;
+    client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
 
     assert_eq!(
-        client.try_complete_queued_transfer(&sender, &sequence),
+        client.try_complete_queued_transfer(&sender, &sender, &0),
         Err(Ok(NttManagerError::TransferNotReleasable))
     );
 
-    let release_at = client.get_outbound_queue_item(&sequence).unwrap().release_timestamp;
+    let release_at = client.get_outbound_queue_item(&sender, &0).unwrap().release_timestamp;
     env.ledger().set_timestamp(release_at);
 
-    let completed = client.complete_queued_transfer(&sender, &sequence);
+    let completed = client.complete_queued_transfer(&sender, &sender, &0);
     assert!(!completed.queued);
     assert!(MockTransceiverClient::new(&env, &transceiver).last_sent().is_some());
 
     assert_eq!(
-        client.try_complete_queued_transfer(&sender, &sequence),
+        client.try_complete_queued_transfer(&sender, &sender, &0),
         Err(Ok(NttManagerError::TransferNotQueued))
     );
 }
@@ -357,10 +367,10 @@ fn complete_queued_transfer_reuses_queue_sequence() {
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
     let queued = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
-    let release_at = client.get_outbound_queue_item(&queued.sequence).unwrap().release_timestamp;
+    let release_at = client.get_outbound_queue_item(&sender, &0).unwrap().release_timestamp;
     env.ledger().set_timestamp(release_at);
 
-    let completed = client.complete_queued_transfer(&sender, &queued.sequence);
+    let completed = client.complete_queued_transfer(&sender, &sender, &0);
     assert_eq!(completed.sequence, queued.sequence);
     assert_eq!(completed.digest, queued.digest);
     assert_eq!(
@@ -381,8 +391,8 @@ fn complete_queued_transfer_reuses_queue_sequence() {
     assert_eq!(client.get_next_sequence(), 2);
 }
 
-/// Only the original sender can cancel a queued transfer (`CancellerNotSender`
-/// otherwise); cancelling refunds the sender, emits `OutboundTransferCancelled`,
+/// Only the original sender reaches a queued transfer (`TransferNotQueued` for
+/// anyone else); cancelling refunds the sender, emits `OutboundTransferCancelled`,
 /// and consumes the entry (`TransferNotQueued` on retry).
 #[test]
 fn cancel_queued_transfer_refunds_sender() {
@@ -397,11 +407,11 @@ fn cancel_queued_transfer_refunds_sender() {
 
     let stranger = Address::generate(&env);
     assert_eq!(
-        client.try_cancel_queued_transfer(&stranger, &sequence),
-        Err(Ok(NttManagerError::CancellerNotSender))
+        client.try_cancel_queued_transfer(&stranger, &0),
+        Err(Ok(NttManagerError::TransferNotQueued))
     );
 
-    client.cancel_queued_transfer(&sender, &sequence);
+    client.cancel_queued_transfer(&sender, &0);
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
         std::vec![OutboundTransferCancelled {
@@ -414,7 +424,7 @@ fn cancel_queued_transfer_refunds_sender() {
 
     assert_eq!(TokenClient::new(&env, &token).balance(&sender), 1000);
     assert_eq!(
-        client.try_cancel_queued_transfer(&sender, &sequence),
+        client.try_cancel_queued_transfer(&sender, &0),
         Err(Ok(NttManagerError::TransferNotQueued))
     );
 }
@@ -428,11 +438,11 @@ fn complete_queued_transfer_blocked_when_paused() {
     let (owner, client, _, _, sender) = outbound_setup(&env, Mode::Locking, 50);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
-    let queued = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
+    client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
     client.pause(&owner);
 
     assert_eq!(
-        client.try_complete_queued_transfer(&sender, &queued.sequence),
+        client.try_complete_queued_transfer(&sender, &sender, &0),
         Err(Err(soroban_sdk::InvokeError::Contract(1000)))
     );
 }
@@ -446,17 +456,17 @@ fn cancel_queued_transfer_blocked_when_paused() {
     let (owner, client, token, _, sender) = outbound_setup(&env, Mode::Locking, 50);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
-    let queued = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
+    client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
     client.pause(&owner);
 
     assert_eq!(
-        client.try_cancel_queued_transfer(&sender, &queued.sequence),
+        client.try_cancel_queued_transfer(&sender, &0),
         Err(Err(soroban_sdk::InvokeError::Contract(1000)))
     );
     assert_eq!(TokenClient::new(&env, &token).balance(&sender), 900);
 
     client.unpause(&owner);
-    client.cancel_queued_transfer(&sender, &queued.sequence);
+    client.cancel_queued_transfer(&sender, &0);
     assert_eq!(TokenClient::new(&env, &token).balance(&sender), 1000);
 }
 
@@ -516,18 +526,18 @@ fn complete_queued_transfer_charges_payer() {
     xlm.mint(&client.address, &1000);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
-    let queued = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
-    let entry = client.get_outbound_queue_item(&queued.sequence).unwrap();
+    client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &true);
+    let entry = client.get_outbound_queue_item(&sender, &0).unwrap();
     env.ledger().set_timestamp(entry.release_timestamp);
 
     env.mock_auths(&[]);
     for unsigned in [&payer, &client.address] {
         assert!(client
-            .try_complete_queued_transfer(unsigned, &queued.sequence)
+            .try_complete_queued_transfer(unsigned, &sender, &0)
             .is_err());
     }
     env.mock_all_auths();
-    client.complete_queued_transfer(&payer, &queued.sequence);
+    client.complete_queued_transfer(&payer, &sender, &0);
 
     assert_eq!(xlm.balance(&sender), 0);
     assert_eq!(xlm.balance(&payer), 900);
@@ -550,4 +560,83 @@ fn repeated_transfers_produce_distinct_digests() {
     assert_eq!(first.sequence, 1);
     assert_eq!(second.sequence, 2);
     assert_ne!(first.digest, second.digest);
+}
+
+/// Manager with an outbound limit of 50 and the transceiver contract as a
+/// sender holding 1000 units. A contract sender authorizes by invocation, so
+/// its transfer needs no auth nonce entry in the footprint.
+fn contract_sender_setup<'a>(env: &Env) -> (ManagerContractClient<'a>, Address, Address) {
+    env.mock_all_auths();
+    let (_, client, token, sender, _) = outbound_setup(env, Mode::Locking, 50);
+    StellarAssetClient::new(env, &token).mint(&sender, &1000);
+    (client, token, sender)
+}
+
+/// Queues 100 units from the contract `sender`, authorizing the custody
+/// transfer as that contract.
+fn queue_from_contract(
+    env: &Env,
+    client: &ManagerContractClient,
+    token: &Address,
+    sender: &Address,
+) -> TransferResult {
+    env.set_auths(&[]);
+    env.as_contract(sender, || {
+        env.authorize_as_current_contract(vec![
+            env,
+            InvokerContractAuthEntry::Contract(SubContractInvocation {
+                context: ContractContext {
+                    contract: token.clone(),
+                    fn_name: Symbol::new(env, "transfer"),
+                    args: (sender.clone(), client.address.clone(), 100i128).into_val(env),
+                },
+                sub_invocations: vec![env],
+            }),
+        ]);
+        client.transfer(sender, &100, &DEST_CHAIN, &BytesN::from_array(env, &RECIPIENT), &true)
+    })
+}
+
+/// A queued transfer touches only the keys its simulation declared, even when
+/// another sender's transfer lands first and takes the next sequence.
+#[test]
+fn queued_transfer_survives_other_sender_race() {
+    // The ledger after the transfer on an unraced ledger holds every key a
+    // simulation records.
+    let simulation = Env::default();
+    let (client, token, sender) = contract_sender_setup(&simulation);
+    assert!(queue_from_contract(&simulation, &client, &token, &sender).queued);
+    let recorded = simulation.to_ledger_snapshot().ledger_entries;
+
+    let env = Env::default();
+    let (client, token, sender) = contract_sender_setup(&env);
+    let other = Address::generate(&env);
+    StellarAssetClient::new(&env, &token).mint(&other, &1000);
+    let recipient = BytesN::from_array(&env, &RECIPIENT);
+    assert!(client.transfer(&other, &100, &DEST_CHAIN, &recipient, &true).queued);
+
+    let existing = env.to_ledger_snapshot().ledger_entries;
+    let created: std::vec::Vec<_> = recorded
+        .into_iter()
+        .map(|(key, _)| key)
+        .filter(|key| existing.iter().all(|(e, _)| e != key))
+        .collect();
+    let hook = move |host: &soroban_env_host::Host, event| {
+        if !matches!(event, ContractInvocationEvent::Start) {
+            return;
+        }
+        for (key, (entry, live_until)) in &existing {
+            let entry = Some((Rc::new((**entry).clone()), *live_until));
+            host.setup_storage_entry(Rc::new((**key).clone()), entry, AccessType::ReadWrite)
+                .unwrap();
+        }
+        for key in &created {
+            host.setup_storage_entry(Rc::new((**key).clone()), None, AccessType::ReadWrite)
+                .unwrap();
+        }
+        host.switch_to_enforcing_storage().unwrap();
+    };
+    env.host().set_top_contract_invocation_hook(Some(Rc::new(hook))).unwrap();
+
+    assert!(queue_from_contract(&env, &client, &token, &sender).queued);
 }

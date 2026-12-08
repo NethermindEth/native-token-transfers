@@ -51,21 +51,19 @@ pub trait NttManagerInterface {
     /// was queued.
     ///
     /// Anyone may complete it: `payer` authorizes the call and pays each
-    /// enabled transceiver's delivery quote in XLM.
+    /// enabled transceiver's delivery quote in XLM. The transfer is keyed by
+    /// its `sender` and the queue `id` from `OutboundTransferQueued`.
     fn complete_queued_transfer(
         env: Env,
         payer: Address,
-        sequence: u64,
+        sender: Address,
+        id: u64,
     ) -> Result<TransferResult, NttManagerError>;
     /// Cancels an outbound transfer that is still queued.
     ///
     /// Only the original sender may cancel; the locked/burned tokens are
     /// returned to them.
-    fn cancel_queued_transfer(
-        env: Env,
-        sender: Address,
-        sequence: u64,
-    ) -> Result<(), NttManagerError>;
+    fn cancel_queued_transfer(env: Env, sender: Address, id: u64) -> Result<(), NttManagerError>;
     /// Releases an inbound transfer previously queued due to rate limiting.
     ///
     /// The transfer is identified by its NTT message digest.

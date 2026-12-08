@@ -1,6 +1,6 @@
 //! Queued outbound transfer can be cancelled by the sender, fully refunding the queued amount.
 
-use integration_tests::deploy::{parse_i128, Stack, StackOptions};
+use integration_tests::deploy::{Stack, StackOptions};
 use integration_tests::TestContext;
 
 use crate::common::{DUMMY_RECIPIENT, PEER_ADDR, PEER_CHAIN};
@@ -42,7 +42,6 @@ fn cancel_queued_outbound_refunds_sender_in_full() {
     let queued = f
         .stack
         .transfer(&f.ctx, QUEUED_AMOUNT, PEER_CHAIN, &DUMMY_RECIPIENT, true);
-    let sequence = parse_i128(&queued["sequence"]) as u64;
     assert!(
         queued["queued"].as_bool().unwrap_or(false),
         "transfer over capacity should report queued=true"
@@ -51,7 +50,8 @@ fn cancel_queued_outbound_refunds_sender_in_full() {
     let after_queue = f.stack.token_balance(&f.ctx, &f.ctx.admin_address);
     assert_eq!(after_queue, SUPPLY - QUEUED_AMOUNT);
 
-    f.stack.cancel_queued_transfer(&f.ctx, sequence);
+    // The admin's first queued transfer on this fresh stack takes queue id 0.
+    f.stack.cancel_queued_transfer(&f.ctx, 0);
 
     let after_cancel = f.stack.token_balance(&f.ctx, &f.ctx.admin_address);
     assert_eq!(
@@ -59,6 +59,6 @@ fn cancel_queued_outbound_refunds_sender_in_full() {
         "cancel must refund the full queued amount"
     );
 
-    let queue_item = f.stack.outbound_queue_item(&f.ctx, sequence);
+    let queue_item = f.stack.outbound_queue_item(&f.ctx, 0);
     assert!(queue_item.is_null(), "cancelled entry must be removed");
 }

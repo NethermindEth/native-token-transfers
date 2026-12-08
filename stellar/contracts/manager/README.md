@@ -111,6 +111,8 @@ flowchart TD
   q -->|yes| store["store queued transfer<br/>with release_timestamp"]
 ```
 
+A queued outbound transfer is stored under its sender and a per-sender queue id, which `OutboundTransferQueued` reports and `get_outbound_queue_nonce` returns for the next one. Only the sender's own queued transfers advance that id, so another sender's transfer cannot move the key a simulation declared. The message keeps the sequence it took at queue time.
+
 A queued outbound transfer completes permissionlessly through `complete_queued_transfer` once its release timestamp passes; it dispatches under the original sender and skips a second rate-limit check, because the delay already served that purpose. `cancel_queued_transfer` lets the original sender reclaim the funds, expanded back to local decimals, except while the contract is paused.
 
 Before each `send_message`, the manager pays that transceiver its `quote_delivery_price` in XLM: from the sender, or from the `payer` that completes a queued transfer. `TransferSent.fee` reports the total.
@@ -180,8 +182,8 @@ transfer(sender, amount: i128, recipient_chain: u32, recipient: BytesN<32>, shou
     -> Result<TransferResult>
 transfer_with_payload(sender, amount, recipient_chain, recipient, should_queue, additional_payload: Bytes)
     -> Result<TransferResult>
-complete_queued_transfer(payer, sequence: u64) -> Result<TransferResult>  // permissionless
-cancel_queued_transfer(sender, sequence: u64) -> Result<()>          // original sender
+complete_queued_transfer(payer, sender, id: u64) -> Result<TransferResult>  // permissionless
+cancel_queued_transfer(sender, id: u64) -> Result<()>                       // original sender
 ```
 
 **Inbound**
@@ -195,7 +197,7 @@ complete_inbound_transfer(digest: BytesN<32>) -> Result<()>          // permissi
 
 **Queries** (all permissionless)
 
-`quote_transfer(amount, recipient_chain) -> (trimmed, dust)`, `quote_delivery_price(recipient_chain) -> Vec<TransceiverFee>`, `is_message_executed`, `is_message_approved`, `message_attestations`, `transceiver_attested_to_message`, `get_attestation_info`, `get_next_sequence`, `get_mode`, `get_token`, `get_chain_id`, `token_decimals`, `get_version`, `get_wormhole_core`, and the queue views `get_outbound_queue_item` / `get_inbound_queue_item`.
+`quote_transfer(amount, recipient_chain) -> (trimmed, dust)`, `quote_delivery_price(recipient_chain) -> Vec<TransceiverFee>`, `is_message_executed`, `is_message_approved`, `message_attestations`, `transceiver_attested_to_message`, `get_attestation_info`, `get_next_sequence`, `get_mode`, `get_token`, `get_chain_id`, `token_decimals`, `get_version`, `get_wormhole_core`, and the queue views `get_outbound_queue_item(sender, id)` / `get_outbound_queue_nonce(sender)` / `get_inbound_queue_item`.
 
 `quote_delivery_price` makes one cross-contract call per enabled transceiver and reports each fee as `Option`, so one failing transceiver shows as `None` instead of failing the whole query. A transfer pays every quote, so it fails with `TransceiverCallFailed` while any quote is `None`.
 
@@ -222,14 +224,15 @@ complete_inbound_transfer(digest: BytesN<32>) -> Result<()>          // permissi
 
 **Persistent storage** (per-entity, TTL extended on read and write)
 
-| Key                         | Value                    |
-| --------------------------- | ------------------------ |
-| `Peer(chain_id)`            | `NttManagerPeer`         |
-| `Transceiver(index)`        | `TransceiverInfo`        |
-| `TransceiverIndex(address)` | `u32` (reverse lookup)   |
-| `Attestation(digest)`       | `AttestationInfo`        |
-| `OutboundQueue(sequence)`   | `OutboundQueuedTransfer` |
-| `InboundQueue(digest)`      | `InboundQueuedTransfer`  |
+| Key                                 | Value                    |
+| ----------------------------------- | ------------------------ |
+| `Peer(chain_id)`                    | `NttManagerPeer`         |
+| `Transceiver(index)`                | `TransceiverInfo`        |
+| `TransceiverIndex(address)`         | `u32` (reverse lookup)   |
+| `Attestation(digest)`               | `AttestationInfo`        |
+| `OutboundQueueBySender(sender, id)` | `OutboundQueuedTransfer` |
+| `OutboundQueueNonce(sender)`        | `u64` (next queue id)    |
+| `InboundQueue(digest)`              | `InboundQueuedTransfer`  |
 
 TTL values are the shared `TTL_THRESHOLD` (about 1 day) and `TTL_EXTEND` (about 30 days) from [`soroban-ntt-client`](../soroban-ntt-client/src/constants.rs). The manager uses no temporary storage.
 
