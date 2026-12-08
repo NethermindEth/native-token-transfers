@@ -109,7 +109,8 @@ fn send_transfer(
 /// Validates the transfer amount and recipient, normalizes decimals, and takes
 /// custody of tokens. Checks the rate limiter and either sends immediately or
 /// queues the transfer based on `should_queue`. If queueing is disabled and the
-/// rate limit is exceeded, returns tokens and fails with `TransferExceedsRateLimit`.
+/// rate limit is exceeded, fails with `TransferExceedsRateLimit` and the host rolls
+/// back custody.
 ///
 /// # Errors
 /// - `ZeroAmount` if amount is zero or negative
@@ -177,7 +178,6 @@ pub fn transfer_internal(
         }
         RateLimitResult::Delayed(release_timestamp) => {
             if !should_queue {
-                release_tokens(env, sender, transfer_amount as i128)?;
                 return Err(NttManagerError::TransferExceedsRateLimit);
             }
 

@@ -13,9 +13,9 @@ use soroban_ntt_client::{
     TrimmedAmount,
 };
 use soroban_sdk::{
-    testutils::{Address as _, Events as _, Ledger as _},
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
     token::{StellarAssetClient, TokenClient},
-    Address, Bytes, BytesN, Env, Event,
+    Address, Bytes, BytesN, Env, Event, IntoVal,
 };
 use stellar_ntt_manager::ManagerContractClient;
 use token::{MockToken, MockTokenClient};
@@ -247,6 +247,43 @@ fn transfer_rejects_over_limit_without_queue() {
     let (_, client, _, _, sender) = outbound_setup(&env, Mode::Locking, 50);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
+    assert_eq!(
+        client.try_transfer(&sender, &100, &DEST_CHAIN, &recipient, &false),
+        Err(Ok(NttManagerError::TransferExceedsRateLimit))
+    );
+}
+
+/// In burning mode an over-limit transfer without `should_queue` returns
+/// `TransferExceedsRateLimit` even when the manager cannot mint: the host rolls
+/// the burn back rather than the manager minting it back.
+#[test]
+fn transfer_over_limit_without_queue_returns_62_when_manager_cannot_mint() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, client, token, _, sender) = outbound_setup(&env, Mode::Burning, 50);
+    let recipient = BytesN::from_array(&env, &RECIPIENT);
+
+    env.mock_auths(&[MockAuth {
+        address: &sender,
+        invoke: &MockAuthInvoke {
+            contract: &client.address,
+            fn_name: "transfer",
+            args: (
+                sender.clone(),
+                100i128,
+                DEST_CHAIN,
+                recipient.clone(),
+                false,
+            )
+                .into_val(&env),
+            sub_invokes: &[MockAuthInvoke {
+                contract: &token,
+                fn_name: "burn",
+                args: (sender.clone(), 100i128).into_val(&env),
+                sub_invokes: &[],
+            }],
+        },
+    }]);
     assert_eq!(
         client.try_transfer(&sender, &100, &DEST_CHAIN, &recipient, &false),
         Err(Ok(NttManagerError::TransferExceedsRateLimit))
