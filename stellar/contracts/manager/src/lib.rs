@@ -150,6 +150,7 @@ impl ManagerContract {
     /// separately via `quote_delivery_price`.
     ///
     /// # Errors
+    /// - `ZeroAmount` if `amount` is zero or negative, or trims to zero
     /// - `PeerNotFound` if no peer is registered for `recipient_chain`
     /// - `NotInitialized` if the token is not set
     pub fn quote_transfer(
@@ -172,6 +173,9 @@ impl ManagerContract {
             our_decimals as u8,
             peer.token_decimals as u8,
         )?;
+        if trimmed.is_zero() {
+            return Err(NttManagerError::ZeroAmount);
+        }
         // `transfer` also rejects an amount whose rate-limit value overflows.
         trimmed.shift(our_decimals as u8)?;
 

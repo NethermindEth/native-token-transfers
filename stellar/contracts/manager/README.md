@@ -95,7 +95,7 @@ Limits and capacity are in `min(8, local_decimals)` units, whatever the peer's d
 `transfer` (and `transfer_with_payload`) in [`outbound.rs`](src/outbound.rs), after `sender.require_auth()`:
 
 1. **Validate:** amount must be positive, recipient non-zero, a peer must exist for the destination chain, and at least one transceiver must be enabled.
-2. **Trim:** the amount is normalized to `min(8, local_decimals, peer_decimals)` decimals. The dust below that precision stays with the sender; only the trimmed-back amount is custodied.
+2. **Trim:** the amount is normalized to `min(8, local_decimals, peer_decimals)` decimals. The dust below that precision stays with the sender; only the trimmed-back amount is custodied. An amount that trims to zero fails with `ZeroAmount`.
 3. **Custody:** lock (transfer in) or burn the trimmed amount, before the rate-limit check.
 4. **Rate-limit check:** consume outbound capacity for the trimmed amount, rescaled to `min(8, local_decimals)` decimals.
    - **Within capacity**: assign a sequence, build the `NttManagerMessage`, dispatch `send_message` to every enabled transceiver, refill the peer's inbound bucket (backflow), and return `TransferResult::immediate`.
