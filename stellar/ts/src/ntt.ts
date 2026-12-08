@@ -273,19 +273,32 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   }
 
   /**
-   * Returns the outbound transfer queued under `sequence`, if the rate limiter
-   * held it back. Stellar-specific: `complete_queued_transfer` and
-   * `cancel_queued_transfer` are keyed by sequence, not by digest, and
-   * {@link getTransferResult} reads a transfer's sequence.
+   * Returns `sender`'s outbound transfer queued under `id`, if the rate limiter
+   * held it back. Stellar-specific: the queue is keyed by sender and a
+   * per-sender id, not by sequence or digest. A transfer's id is the one below
+   * {@link getOutboundQueueNonce} whose entry has the `sequence` that
+   * {@link getTransferResult} reads.
    */
   async getOutboundQueuedTransfer(
-    sequence: bigint
+    sender: AccountAddress<C>,
+    id: bigint
   ): Promise<OutboundQueuedTransfer | null> {
     const item = await this.read(
       "get_outbound_queue_item",
-      sequenceArg(sequence)
+      addressArg(sender),
+      sequenceArg(id)
     );
     return item === null ? null : decodeOutboundQueuedTransfer(item);
+  }
+
+  /**
+   * Returns the id `sender`'s next queued outbound transfer takes. Ids start
+   * at 0 and only `sender`'s own queued transfers advance them.
+   */
+  async getOutboundQueueNonce(sender: AccountAddress<C>): Promise<bigint> {
+    return asBigint(
+      await this.read("get_outbound_queue_nonce", addressArg(sender))
+    );
   }
 
   /**
@@ -386,13 +399,14 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   }
 
   /**
-   * Dispatches an outbound transfer the rate limiter held back, keyed by the
-   * sequence {@link getTransferResult} reads. Also permissionless
-   * once the delay has been served; the message is sent under the same sequence.
+   * Dispatches `sender`'s outbound transfer queued under `id` (see
+   * {@link getOutboundQueuedTransfer}). Also permissionless once the delay has
+   * been served; the message is sent under the sequence it took when queued.
    * `payer` authorizes the call and pays every transceiver's quote in XLM.
    */
   async *completeOutboundQueuedTransfer(
-    sequence: bigint,
+    sender: AccountAddress<C>,
+    id: bigint,
     payer?: AccountAddress<C>
   ): AsyncGenerator<StellarUnsignedTransaction<N, C>> {
     const from = this.source(payer, "the payer");
@@ -401,7 +415,8 @@ export class StellarNtt<N extends Network, C extends StellarChains>
       new Contract(this.managerAddress).call(
         "complete_queued_transfer",
         addressArg(from),
-        sequenceArg(sequence)
+        addressArg(sender),
+        sequenceArg(id)
       ),
       "Ntt.completeOutboundQueuedTransfer",
       "NttManager",
@@ -410,14 +425,13 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   }
 
   /**
-   * Abandons a queued outbound transfer and refunds the custodied tokens.
-   * Only the original sender may cancel (`CancellerNotSender` otherwise), so
-   * `sender` is both the authorizing address and the refund recipient. The
-   * sequence is the one {@link getTransferResult} reads.
+   * Abandons `sender`'s outbound transfer queued under `id` and refunds the
+   * custodied tokens. The queue is keyed by sender, so `sender` is both the
+   * authorizing address and the refund recipient.
    */
   async *cancelOutboundQueuedTransfer(
-    sequence: bigint,
-    sender: AccountAddress<C>
+    sender: AccountAddress<C>,
+    id: bigint
   ): AsyncGenerator<StellarUnsignedTransaction<N, C>> {
     const from = this.source(sender, "the original sender");
     yield await this.prepare(
@@ -425,7 +439,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
       new Contract(this.managerAddress).call(
         "cancel_queued_transfer",
         addressArg(from),
-        sequenceArg(sequence)
+        sequenceArg(id)
       ),
       "Ntt.cancelOutboundQueuedTransfer"
     );
