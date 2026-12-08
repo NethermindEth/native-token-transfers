@@ -189,27 +189,30 @@ impl NttManagerMessage {
 mod tests {
     use super::*;
 
+    fn message(env: &Env, additional_payload: Bytes) -> NttManagerMessage {
+        NttManagerMessage {
+            id: BytesN::from_array(env, &[1; 32]),
+            sender: BytesN::from_array(env, &[2; 32]),
+            payload: NativeTokenTransfer {
+                amount: TrimmedAmount::new(1, 8).unwrap(),
+                source_token: BytesN::from_array(env, &[3; 32]),
+                to: BytesN::from_array(env, &[4; 32]),
+                to_chain: 1,
+                additional_payload: Some(additional_payload),
+            },
+        }
+    }
+
     // The transfer encodes to 81 bytes plus the additional payload, so 65_454
     // additional bytes is the most the `u16` length can frame.
     #[test]
     fn ntt_manager_message_rejects_oversized_payload() {
         let env = Env::default();
-        let message = |additional_payload| NttManagerMessage {
-            id: BytesN::from_array(&env, &[1; 32]),
-            sender: BytesN::from_array(&env, &[2; 32]),
-            payload: NativeTokenTransfer {
-                amount: TrimmedAmount::new(1, 8).unwrap(),
-                source_token: BytesN::from_array(&env, &[3; 32]),
-                to: BytesN::from_array(&env, &[4; 32]),
-                to_chain: 1,
-                additional_payload: Some(additional_payload),
-            },
-        };
         let payload = Bytes::from_slice(&env, &[0; 65_455]);
 
-        assert!(message(payload.slice(1..)).to_bytes(&env).is_ok());
+        assert!(message(&env, payload.slice(1..)).to_bytes(&env).is_ok());
         assert_eq!(
-            message(payload).to_bytes(&env).err(),
+            message(&env, payload).to_bytes(&env).err(),
             Some(NttManagerError::PayloadTooLong)
         );
     }
