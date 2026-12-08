@@ -71,8 +71,9 @@ impl TransceiverMessage {
 
     /// Deserializes from the cross-chain wire format.
     ///
-    /// Returns `MessageTooShort` if the input is truncated, or
-    /// `InvalidTransceiverPrefix` if the magic bytes don't match.
+    /// Returns `MessageTooShort` if the input is truncated,
+    /// `InvalidTransceiverPrefix` if the magic bytes don't match, or
+    /// `InvalidMessageLength` if bytes remain after the message.
     pub fn from_bytes(_env: &Env, bytes: &Bytes) -> Result<Self, TransceiverError> {
         if bytes.len() < Self::MIN_SIZE {
             return Err(TransceiverError::MessageTooShort);
@@ -92,6 +93,10 @@ impl TransceiverMessage {
 
         let transceiver_payload_len = reader.read_u16_be()? as u32;
         let transceiver_payload = reader.read_bytes(transceiver_payload_len)?;
+
+        if reader.remaining() != 0 {
+            return Err(TransceiverError::InvalidMessageLength);
+        }
 
         Ok(Self {
             source_manager,
@@ -156,5 +161,29 @@ impl WormholeTransceiverRegistration {
         buf.extend_from_array(&self.chain_id.to_be_bytes());
         buf.extend_from_array(&self.transceiver_address.to_array());
         buf
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transceiver_message_rejects_trailing_bytes() {
+        let env = Env::default();
+        let mut bytes = TransceiverMessage {
+            source_manager: BytesN::from_array(&env, &[1; 32]),
+            recipient_manager: BytesN::from_array(&env, &[2; 32]),
+            manager_payload: Bytes::from_array(&env, &[3]),
+            transceiver_payload: Bytes::new(&env),
+        }
+        .to_bytes(&env)
+        .unwrap();
+        bytes.push_back(0xff);
+
+        assert_eq!(
+            TransceiverMessage::from_bytes(&env, &bytes).err(),
+            Some(TransceiverError::InvalidMessageLength)
+        );
     }
 }
