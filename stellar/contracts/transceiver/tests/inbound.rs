@@ -201,7 +201,11 @@ fn receive_message_propagates_manager_rejection() {
 fn receive_message_blocked_when_paused() {
     let env = Env::default();
     let (t, core, manager_id) = setup_with_peer(&env);
-    t.pause(&t.get_owner().unwrap());
+    t.pause(
+        &MockNttManagerClient::new(&env, &t.get_manager())
+            .get_owner()
+            .unwrap(),
+    );
 
     arrives(&env, &core, &manager_id, 7, &Bytes::new(&env));
     assert_eq!(

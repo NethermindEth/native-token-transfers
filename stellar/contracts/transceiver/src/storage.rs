@@ -1,7 +1,8 @@
 use core::fmt::Debug;
 use core::marker::PhantomData;
 use soroban_ntt_client::{PeerInfo, TransceiverError, TTL_EXTEND, TTL_THRESHOLD};
-use soroban_sdk::{Address, BytesN, Env, IntoVal, TryFromVal, Val};
+use soroban_sdk::{panic_with_error, Address, BytesN, Env, IntoVal, TryFromVal, Val};
+use stellar_access::ownable::{OwnableClient, OwnableError};
 use wormhole_soroban_client::hash_address;
 
 use crate::state::{ConsumedKey, DataKey};
@@ -60,6 +61,16 @@ impl<'a> InstanceStorage<'a> {
 
     pub fn require_manager_auth(&self) -> Result<(), TransceiverError> {
         self.manager()?.require_auth();
+        Ok(())
+    }
+
+    /// Requires the auth of the manager's current owner, so a manager ownership
+    /// handover also hands over this transceiver.
+    pub fn require_manager_owner(&self) -> Result<(), TransceiverError> {
+        let Some(owner) = OwnableClient::new(self.env, &self.manager()?).get_owner() else {
+            panic_with_error!(self.env, OwnableError::OwnerNotSet);
+        };
+        owner.require_auth();
         Ok(())
     }
 

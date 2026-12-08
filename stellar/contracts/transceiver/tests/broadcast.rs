@@ -109,7 +109,11 @@ fn broadcasts_blocked_when_paused() {
     env.mock_all_auths();
     let t = setup(&env);
     t.set_peer(&PEER_CHAIN, &BytesN::from_array(&env, &PEER_EMITTER));
-    t.pause(&t.get_owner().unwrap());
+    t.pause(
+        &MockNttManagerClient::new(&env, &t.get_manager())
+            .get_owner()
+            .unwrap(),
+    );
     let payer = Address::generate(&env);
 
     assert_eq!(

@@ -329,7 +329,6 @@ export async function deployStack(
   );
   const transceiver = await deploy(
     env.transceiverWasm,
-    addressArg(admin.publicKey()),
     addressArg(manager),
     addressArg(core)
   );

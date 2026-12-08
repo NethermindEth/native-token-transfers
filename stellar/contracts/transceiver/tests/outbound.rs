@@ -4,6 +4,7 @@ mod common;
 #[path = "common/xlm.rs"]
 mod xlm;
 
+use common::manager::MockNttManagerClient;
 use common::setup;
 use common::wormhole::MockWormholeCoreClient;
 use soroban_ntt_client::{MessageSent, TransceiverError, TransceiverMessage};
@@ -143,7 +144,11 @@ fn send_message_blocked_when_paused() {
     env.mock_all_auths();
     let t = setup(&env);
     t.set_peer(&PEER_CHAIN, &BytesN::from_array(&env, &PEER_EMITTER));
-    t.pause(&t.get_owner().unwrap());
+    t.pause(
+        &MockNttManagerClient::new(&env, &t.get_manager())
+            .get_owner()
+            .unwrap(),
+    );
 
     assert_eq!(
         t.try_send_message(&PEER_CHAIN, &BytesN::from_array(&env, &RECIPIENT_MANAGER), &Bytes::new(&env)),

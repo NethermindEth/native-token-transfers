@@ -10,10 +10,9 @@ use soroban_ntt_client::{
     flatten_call, validate_chain_id, NttManagerClient, PeerInfo, TransceiverError,
     TransceiverInterface, WormholeTransceiverInterface, WORMHOLE_TRANSCEIVER_TYPE,
 };
-use soroban_sdk::{contract, contractimpl, Address, Bytes, BytesN, Env};
-use stellar_access::ownable::{self, Ownable};
+use soroban_sdk::{contract, contractimpl, panic_with_error, Address, Bytes, BytesN, Env};
 use stellar_contract_utils::pausable::{self, Pausable};
-use stellar_macros::{only_owner, when_not_paused};
+use stellar_macros::when_not_paused;
 
 use storage::InstanceStorage;
 
@@ -22,8 +21,7 @@ pub struct TransceiverContract;
 
 #[contractimpl]
 impl TransceiverContract {
-    pub fn __constructor(env: Env, owner: Address, manager: Address, wormhole_core: Address) {
-        ownable::set_owner(&env, &owner);
+    pub fn __constructor(env: Env, manager: Address, wormhole_core: Address) {
         let storage = InstanceStorage::new(&env);
         storage.initialize(&manager, &wormhole_core);
         storage.set_version(1);
@@ -31,17 +29,18 @@ impl TransceiverContract {
 }
 
 #[contractimpl(contracttrait)]
-impl Ownable for TransceiverContract {}
-
-#[contractimpl(contracttrait)]
 impl Pausable for TransceiverContract {
-    #[only_owner]
     fn pause(env: &Env, _caller: Address) {
+        if let Err(e) = InstanceStorage::new(env).require_manager_owner() {
+            panic_with_error!(env, e);
+        }
         pausable::pause(env);
     }
 
-    #[only_owner]
     fn unpause(env: &Env, _caller: Address) {
+        if let Err(e) = InstanceStorage::new(env).require_manager_owner() {
+            panic_with_error!(env, e);
+        }
         pausable::unpause(env);
     }
 }
@@ -88,8 +87,8 @@ impl TransceiverInterface for TransceiverContract {
         outbound::quote_delivery_price(&env)
     }
 
-    #[only_owner]
     fn upgrade(env: Env, new_wasm_hash: BytesN<32>) -> Result<(), TransceiverError> {
+        InstanceStorage::new(&env).require_manager_owner()?;
         env.deployer().update_current_contract_wasm(new_wasm_hash);
         Ok(())
     }
@@ -101,18 +100,18 @@ impl WormholeTransceiverInterface for TransceiverContract {
         InstanceStorage::new(&env).wormhole_core()
     }
 
-    #[only_owner]
     fn set_peer(env: Env, chain_id: u32, emitter: BytesN<32>) -> Result<(), TransceiverError> {
+        InstanceStorage::new(&env).require_manager_owner()?;
         validate_chain_id(chain_id).ok_or(TransceiverError::ChainIdTooLarge)?;
         peers::set_peer(&env, chain_id, emitter)
     }
 
-    #[only_owner]
     fn set_peer_enabled(
         env: Env,
         chain_id: u32,
         enabled: bool,
     ) -> Result<(), TransceiverError> {
+        InstanceStorage::new(&env).require_manager_owner()?;
         validate_chain_id(chain_id).ok_or(TransceiverError::ChainIdTooLarge)?;
         peers::set_peer_enabled(&env, chain_id, enabled)
     }

@@ -117,8 +117,8 @@ pub enum NttManagerError {
 /// - `20..=23`: Wormhole core interactions and manager queries
 /// - `30..=36`: NTT message decoding and attestation dispatch
 ///
-/// Owner auth failures surface as OZ `OwnableError` (2100..=2102) and
-/// `RoleTransferError` (2200..=2203).
+/// Owner auth failures surface as OZ `OwnableError::OwnerNotSet` (2100) when
+/// the manager has no owner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[contracterror]
 #[repr(u32)]

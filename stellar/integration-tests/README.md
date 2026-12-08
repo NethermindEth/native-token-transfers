@@ -63,7 +63,7 @@ The suite has 31 tests across four groups. The single test binary is [`tests/run
 | `pause_unpause`                         | pause blocks IO; pauser pauses, only owner unpauses                      |
 | `register_peer_and_transceiver`         | default state, auto threshold bump, peer persistence                     |
 | `transceiver_disable_adjusts_threshold` | disabling a transceiver drops the threshold to stay within enabled count |
-| `transceiver_ownership_two_step`        | the transceiver has its own owner, independent of the manager            |
+| `transceiver_follows_manager_owner`     | a manager ownership transfer also hands over the transceiver's admin     |
 | `transceiver_paused_blocks_io`          | the transceiver's pause gate is independent and blocks both directions   |
 | `transceiver_threshold_changes`         | N-of-M quorum enforced, threshold-change event emitted                   |
 

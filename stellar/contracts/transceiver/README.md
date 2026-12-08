@@ -36,11 +36,11 @@ Grouped by the trait that defines each method. Errors are [`TransceiverError`](.
 
 **Constructor**
 
-- `__constructor(owner, manager, wormhole_core)` stores the owner, the manager, and the Wormhole core, and sets version to 1.
+- `__constructor(manager, wormhole_core)` stores the manager and the Wormhole core, and sets version to 1.
 
-**Ownership and pause** (OpenZeppelin `Ownable` / `Pausable`)
+**Ownership and pause** (OpenZeppelin `Pausable`)
 
-- Two-step ownership: `transfer_ownership`, `accept_ownership`, `renounce_ownership`, `get_owner`.
+- The transceiver has no owner of its own. Owner-only calls require the manager's current owner, read from the manager's `get_owner` on each call, so a manager ownership transfer also hands over the transceiver.
 - `pause` / `unpause`, both owner-only.
 - `upgrade(new_wasm_hash)`, owner-only.
 
@@ -124,7 +124,7 @@ Every access bumps the instance TTL, and persistent entries extend their own TTL
 
 ## Errors
 
-See the `TransceiverError` ranges in the [shared library README](../soroban-ntt-client/README.md#error-vocabularies). Owner and pause failures come from the OpenZeppelin libraries (`OwnableError` 2100–2102, `PausableError::EnforcedPause` 1000), not from `TransceiverError`.
+See the `TransceiverError` ranges in the [shared library README](../soroban-ntt-client/README.md#error-vocabularies). Owner and pause failures come from the OpenZeppelin libraries (`OwnableError::OwnerNotSet` 2100 when the manager has no owner, `PausableError::EnforcedPause` 1000), not from `TransceiverError`.
 
 ## Notes for auditors
 
