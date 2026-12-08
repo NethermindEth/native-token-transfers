@@ -94,7 +94,7 @@ fn send_transfer(
     emit_transfer_sent(
         env,
         &msg.recipient,
-        msg.amount.untrim(get_token_decimals(env)? as u8) as i128,
+        msg.amount.untrim(get_token_decimals(env)?) as i128,
         total_fee,
         msg.recipient_chain,
         sequence,
@@ -147,13 +147,13 @@ pub fn transfer_internal(
     let mut transfer_amount = amount as u128;
     let trimmed = TrimmedAmount::remove_dust(
         &mut transfer_amount,
-        our_decimals as u8,
+        our_decimals,
         peer.token_decimals as u8,
     )?;
     if trimmed.is_zero() {
         return Err(NttManagerError::ZeroAmount);
     }
-    let rate_amount = trimmed.shift(our_decimals as u8)?;
+    let rate_amount = trimmed.shift(our_decimals)?;
 
     custody_tokens(env, sender, transfer_amount as i128)?;
 
@@ -189,14 +189,14 @@ pub fn transfer_internal(
                 .capacity_at(env, storage.rate_limit_duration());
             let capacity = TrimmedAmount::new(
                 current_capacity,
-                TrimmedAmount::MAX_DECIMALS.min(our_decimals as u8),
+                TrimmedAmount::MAX_DECIMALS.min(our_decimals),
             )?;
             emit_outbound_transfer_rate_limited(
                 env,
                 sender,
                 sequence,
                 transfer_amount as i128,
-                capacity.untrim(our_decimals as u8) as i128,
+                capacity.untrim(our_decimals) as i128,
             );
 
             let queued = OutboundQueuedTransfer {
@@ -302,7 +302,7 @@ pub fn cancel_outbound_queued_transfer(
     entry.remove();
 
     let token_decimals = get_token_decimals(env)?;
-    let refund_amount = queued.amount.untrim(token_decimals as u8) as i128;
+    let refund_amount = queued.amount.untrim(token_decimals) as i128;
 
     release_tokens(env, sender, refund_amount)?;
     emit_outbound_transfer_cancelled(env, sequence, sender, refund_amount);
