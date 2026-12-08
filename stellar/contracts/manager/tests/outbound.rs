@@ -6,7 +6,7 @@ mod token;
 #[path = "common/transceiver.rs"]
 mod transceiver;
 
-use common::setup_manager;
+use common::{setup_manager, setup_manager_with_token};
 use soroban_ntt_client::{
     native_token, sequence_to_message_id, Mode, NttManagerError, NttManagerMessage,
     OutboundTransferCancelled, OutboundTransferQueued, OutboundTransferRateLimited, TransferSent,
@@ -18,7 +18,7 @@ use soroban_sdk::{
     Address, Bytes, BytesN, Env, Event,
 };
 use stellar_ntt_manager::ManagerContractClient;
-use token::{MockToken, MockTokenClient};
+use token::{FeeToken, FeeTokenClient, MockToken, MockTokenClient};
 use transceiver::{add_transceiver, MockTransceiver, MockTransceiverClient};
 use wormhole_soroban_client::hash_address;
 
@@ -236,6 +236,31 @@ fn transfer_queues_when_rate_limited() {
     assert_eq!(queued.sender, sender);
     assert!(MockTransceiverClient::new(&env, &transceiver).last_sent().is_none());
     assert_eq!(TokenClient::new(&env, &token).balance(&sender), 900);
+}
+
+/// Locking custody rejects a token whose `transfer` credits the manager less
+/// than the amount, so nothing is sent or locked.
+#[test]
+fn locking_rejects_fee_on_transfer_token() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env.register(FeeToken, ());
+    let (_, client) =
+        setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    let transceiver = add_transceiver(&env, &client, 0, false);
+    client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &PEER_MANAGER), &7, &u64::MAX);
+    let sender = Address::generate(&env);
+    let token = FeeTokenClient::new(&env, &token);
+    token.mint(&sender, &100_000);
+    let recipient = BytesN::from_array(&env, &RECIPIENT);
+
+    assert_eq!(
+        client.try_transfer(&sender, &10_000, &DEST_CHAIN, &recipient, &false),
+        Err(Ok(NttManagerError::BadAmountAfterTransfer))
+    );
+    assert!(MockTransceiverClient::new(&env, &transceiver).last_sent().is_none());
+    assert_eq!(token.balance(&sender), 100_000);
+    assert_eq!(token.balance(&client.address), 0);
 }
 
 /// An over-limit transfer without `should_queue` is rejected with

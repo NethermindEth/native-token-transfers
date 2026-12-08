@@ -34,6 +34,31 @@ impl MockToken {
     }
 }
 
+/// 7-decimal token whose `transfer` debits `amount` but credits 1% less, like
+/// a fee-on-transfer token.
+#[contract]
+pub struct FeeToken;
+
+#[contractimpl]
+impl FeeToken {
+    pub fn decimals() -> u32 {
+        7
+    }
+
+    pub fn balance(env: Env, id: Address) -> i128 {
+        read(&env, &id)
+    }
+
+    pub fn mint(env: Env, to: Address, amount: i128) {
+        write(&env, &to, read(&env, &to) + amount);
+    }
+
+    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+        write(&env, &from, read(&env, &from) - amount);
+        write(&env, &to, read(&env, &to) + amount - amount / 100);
+    }
+}
+
 fn read(env: &Env, id: &Address) -> i128 {
     env.storage().persistent().get(id).unwrap_or(0)
 }

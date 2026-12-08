@@ -7,6 +7,8 @@
 //! Standard SEP-41 tokens (Stellar Asset Contracts) are fully supported.
 //! The NTT Manager contract requires no special permissions—it uses the
 //! standard `transfer` function to move tokens between accounts and itself.
+//! The token's `transfer` must credit exactly `amount`: fee-on-transfer tokens
+//! are rejected with `BadAmountAfterTransfer`.
 //!
 //! ## Burning Mode
 //!
@@ -50,10 +52,23 @@ pub fn get_token_decimals(env: &Env) -> Result<u32, NttManagerError> {
 ///
 /// Used for outbound transfers on the canonical chain. The sender must have
 /// previously authorized the transfer via `require_auth`.
-fn lock_tokens(env: &Env, token_addr: &Address, from: &Address, amount: i128) {
+///
+/// Returns `BadAmountAfterTransfer` unless this contract's balance grows by
+/// exactly `amount`, so the message never carries more than is locked.
+fn lock_tokens(
+    env: &Env,
+    token_addr: &Address,
+    from: &Address,
+    amount: i128,
+) -> Result<(), NttManagerError> {
     let contract = env.current_contract_address();
     let client = token::Client::new(env, token_addr);
+    let before = client.balance(&contract);
     client.transfer(from, &contract, &amount);
+    if before.checked_add(amount) != Some(client.balance(&contract)) {
+        return Err(NttManagerError::BadAmountAfterTransfer);
+    }
+    Ok(())
 }
 
 /// Transfers tokens from this contract to the recipient (locking mode).
@@ -93,7 +108,7 @@ pub fn custody_tokens(env: &Env, from: &Address, amount: i128) -> Result<(), Ntt
     let token_addr = storage.token()?;
     let mode = storage.mode()?;
     match mode {
-        Mode::Locking => lock_tokens(env, &token_addr, from, amount),
+        Mode::Locking => lock_tokens(env, &token_addr, from, amount)?,
         Mode::Burning => burn_tokens(env, &token_addr, from, amount),
     }
     Ok(())

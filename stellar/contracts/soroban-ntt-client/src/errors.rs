@@ -15,7 +15,7 @@ use wormhole_soroban_client::WormholeError;
 /// - `20`, `30`: uninitialized storage or components
 /// - `40..=49`: transceiver registry, threshold management, and transceiver-call failures
 /// - `50..=55`: peer registration and validation
-/// - `60..=67`: outbound/inbound transfer flow
+/// - `60..=68`: outbound/inbound transfer flow
 /// - `80..=84`: attestation processing and redemption
 ///
 /// Owner auth failures surface as OZ `OwnableError` (2100..=2102) and
@@ -97,6 +97,9 @@ pub enum NttManagerError {
     /// Resolving the inbound recipient through the Wormhole core registry failed:
     /// the core is unreachable, misconfigured, or returned an unexpected error.
     WormholeCoreCallFailed = 67,
+    /// Locking custody credited the manager a different amount than was
+    /// transferred, as a fee-on-transfer token does.
+    BadAmountAfterTransfer = 68,
     /// Attestation received from a transceiver that is not enabled.
     TransceiverNotEnabled = 80,
     /// This transceiver has already attested to the given message.

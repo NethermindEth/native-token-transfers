@@ -116,6 +116,7 @@ fn send_transfer(
 /// - `InvalidRecipient` if recipient is all zeros
 /// - `PeerNotFound` if no peer registered for recipient chain
 /// - `NoEnabledTransceivers` if no transceivers are enabled
+/// - `BadAmountAfterTransfer` if locking custody is credited other than exactly the amount
 /// - `TransferExceedsRateLimit` if rate limited and `should_queue` is false
 pub fn transfer_internal(
     env: &Env,

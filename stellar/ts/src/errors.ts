@@ -53,6 +53,7 @@ const NTT_MANAGER_ERRORS: Record<number, string> = {
   65: "CancellerNotSender",
   66: "RecipientNotRegistered",
   67: "WormholeCoreCallFailed",
+  68: "BadAmountAfterTransfer",
   80: "TransceiverNotEnabled",
   81: "TransceiverAlreadyAttested",
   82: "TransferAlreadyRedeemed",
