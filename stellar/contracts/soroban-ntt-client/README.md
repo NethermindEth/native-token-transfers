@@ -163,6 +163,7 @@ Two `#[repr(u32)]` `#[contracterror]` enums in [`errors.rs`](src/errors.rs). The
 | 50–55  | Peer registration and validation                                                                           |
 | 60–67  | Outbound and inbound transfer flow (includes `RecipientNotRegistered = 66`, `WormholeCoreCallFailed = 67`) |
 | 80–84  | Attestation and redemption                                                                                 |
+| 85     | `CannotRenounceOwnership`                                                                                  |
 
 `TransceiverError`:
 
@@ -173,7 +174,7 @@ Two `#[repr(u32)]` `#[contracterror]` enums in [`errors.rs`](src/errors.rs). The
 | 20–23 | Wormhole core interactions and manager queries                                                |
 | 30–36 | Message decoding and attestation dispatch                                                     |
 
-Owner and pause failures do not appear in these enums. They surface from the OpenZeppelin Stellar libraries as `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
+Owner and pause failures, except `CannotRenounceOwnership`, do not appear in these enums. They surface from the OpenZeppelin Stellar libraries as `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
 
 ## Events
 

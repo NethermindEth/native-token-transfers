@@ -155,14 +155,15 @@ __constructor(
 
 **Ownership and pause**
 
-| Method                                                                         | Auth            | Notes                                        |
-| ------------------------------------------------------------------------------ | --------------- | -------------------------------------------- |
-| `transfer_ownership` / `accept_ownership` / `renounce_ownership` / `get_owner` | OZ `Ownable`    | two-step transfer                            |
-| `pause(caller)`                                                                | owner or pauser | emergency stop                               |
-| `unpause(caller)`                                                              | owner only      | a compromised pauser can halt but not resume |
-| `transfer_pauser(caller, new_pauser: Option<Address>)`                         | owner or pauser | `None` clears the role                       |
-| `get_pauser() -> Option<Address>`                                              | anyone          |                                              |
-| `upgrade(new_wasm_hash)`                                                       | owner           |                                              |
+| Method                                                  | Auth            | Notes                                        |
+| ------------------------------------------------------- | --------------- | -------------------------------------------- |
+| `transfer_ownership` / `accept_ownership` / `get_owner` | OZ `Ownable`    | two-step transfer                            |
+| `renounce_ownership`                                    | anyone          | always fails with `CannotRenounceOwnership`  |
+| `pause(caller)`                                         | owner or pauser | emergency stop                               |
+| `unpause(caller)`                                       | owner only      | a compromised pauser can halt but not resume |
+| `transfer_pauser(caller, new_pauser: Option<Address>)`  | owner or pauser | `None` clears the role                       |
+| `get_pauser() -> Option<Address>`                       | anyone          |                                              |
+| `upgrade(new_wasm_hash)`                                | owner           |                                              |
 
 **Transceivers and threshold** (owner-gated setters)
 
@@ -245,8 +246,9 @@ The `NttManagerError` enum lives in [`soroban-ntt-client`](../soroban-ntt-client
 | 50–55  | Peer registration and validation                                                         |
 | 60–67  | Transfer flow, including `RecipientNotRegistered` (66) and `WormholeCoreCallFailed` (67) |
 | 80–84  | Attestation and redemption                                                               |
+| 85     | `CannotRenounceOwnership`                                                                |
 
-Owner and pause failures are not in this enum. They come from the OpenZeppelin Stellar libraries: `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
+Owner and pause failures, except `CannotRenounceOwnership`, are not in this enum. They come from the OpenZeppelin Stellar libraries: `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
 
 ## Security
 
