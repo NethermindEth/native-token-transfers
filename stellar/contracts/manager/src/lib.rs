@@ -248,7 +248,12 @@ impl ManagerContract {
 }
 
 #[contractimpl(contracttrait)]
-impl Ownable for ManagerContract {}
+impl Ownable for ManagerContract {
+    // Without an owner nothing could unpause or upgrade, while the pauser can still pause.
+    fn renounce_ownership(env: &Env) {
+        panic_with_error!(env, NttManagerError::CannotRenounceOwnership);
+    }
+}
 
 #[contractimpl(contracttrait)]
 impl Pausable for ManagerContract {

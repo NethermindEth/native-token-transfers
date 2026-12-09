@@ -17,6 +17,7 @@ use wormhole_soroban_client::WormholeError;
 /// - `50..=55`: peer registration and validation
 /// - `60..=68`: outbound/inbound transfer flow
 /// - `80..=84`: attestation processing and redemption
+/// - `85`: ownership cannot be renounced
 ///
 /// Owner auth failures surface as OZ `OwnableError` (2100..=2102) and
 /// `RoleTransferError` (2200..=2203). Pause failures surface as
@@ -112,6 +113,8 @@ pub enum NttManagerError {
     InvalidTargetChain = 83,
     /// Transfer has not reached the attestation threshold yet.
     TransferNotApproved = 84,
+    /// Ownership cannot be renounced; it can only be transferred.
+    CannotRenounceOwnership = 85,
 }
 
 /// Errors returned by the Wormhole Transceiver contract.

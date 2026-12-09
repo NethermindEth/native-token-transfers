@@ -156,7 +156,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
     return asBoolean(await this.read("paused"));
   }
 
-  // The owner can renounce ownership, which leaves the manager permanently
+  // A manager on older code may have renounced ownership, leaving it permanently
   // unadministrable; the `Ntt` interface has no null case for it, so surface it.
   async getOwner(): Promise<AccountAddress<C>> {
     const owner = await this.read("get_owner");

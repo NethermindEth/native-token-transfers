@@ -12,9 +12,9 @@ use soroban_sdk::{
 const OUR_CHAIN: u32 = 2;
 
 /// Two-step ownership transfer: the new owner is only pending (owner unchanged)
-/// until they accept, then ownership moves; renouncing afterwards clears it.
+/// until they accept, then ownership moves.
 #[test]
-fn ownership_two_step_transfer_and_renounce() {
+fn ownership_two_step_transfer() {
     let env = Env::default();
     env.mock_all_auths();
     let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
@@ -24,10 +24,21 @@ fn ownership_two_step_transfer_and_renounce() {
     assert_eq!(client.get_owner(), Some(owner)); // pending, not yet accepted
 
     client.accept_ownership();
-    assert_eq!(client.get_owner(), Some(new_owner.clone()));
+    assert_eq!(client.get_owner(), Some(new_owner));
+}
 
-    client.renounce_ownership();
-    assert_eq!(client.get_owner(), None);
+/// Renouncing is rejected, so a pause can never outlive the owner who can lift it.
+#[test]
+fn renounce_ownership_is_disabled() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+
+    assert_eq!(
+        client.try_renounce_ownership(),
+        Err(Ok(NttManagerError::CannotRenounceOwnership.into()))
+    );
+    assert_eq!(client.get_owner(), Some(owner));
 }
 
 /// `accept_ownership` fails with no pending transfer, and a transfer whose
