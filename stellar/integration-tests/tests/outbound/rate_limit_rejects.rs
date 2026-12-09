@@ -37,7 +37,7 @@ fn setup() -> Fixture {
 /// something generic, hiding rate-limit hits from upstream observability.
 #[test]
 #[ignore]
-fn outbound_over_capacity_no_queue_refunds_and_errors_62() {
+fn outbound_over_capacity_no_queue_rejects_with_62() {
     let f = setup();
 
     f.stack

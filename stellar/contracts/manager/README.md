@@ -99,7 +99,7 @@ Limits and capacity are in `min(8, local_decimals)` units, whatever the peer's d
 3. **Custody:** lock (transfer in) or burn the trimmed amount, before the rate-limit check.
 4. **Rate-limit check:** consume outbound capacity for the trimmed amount, rescaled to `min(8, local_decimals)` decimals.
    - **Within capacity**: assign a sequence, build the `NttManagerMessage`, dispatch `send_message` to every enabled transceiver, refill the peer's inbound bucket (backflow), and return `TransferResult::immediate`.
-   - **Over capacity, `should_queue = false`**: refund the custodied amount and return `TransferExceedsRateLimit`.
+   - **Over capacity, `should_queue = false`**: return `TransferExceedsRateLimit`; the host rolls back custody.
    - **Over capacity, `should_queue = true`**: store the queued transfer with a release timestamp, emit the queue events, and return `TransferResult::queued`. No dispatch until it completes, and no backflow.
 
 ```mermaid
@@ -107,7 +107,7 @@ flowchart TD
   t["transfer"] --> v["validate"] --> tr["trim<br/>dust stays with sender"] --> c["custody<br/>lock / burn"] --> rl{"rate-limit check"}
   rl -->|within capacity| disp["dispatch to all transceivers<br/>+ backflow refill"]
   rl -->|over capacity| q{"should_queue?"}
-  q -->|no| refund["refund custody<br/>TransferExceedsRateLimit"]
+  q -->|no| reject["TransferExceedsRateLimit<br/>custody rolls back"]
   q -->|yes| store["store queued transfer<br/>with release_timestamp"]
 ```
 
