@@ -5,6 +5,7 @@ use soroban_sdk::{
 
 const CFG: Symbol = symbol_short!("cfg");
 const LAST: Symbol = symbol_short!("last");
+const OWNER: Symbol = symbol_short!("owner");
 
 #[contracttype]
 #[derive(Clone)]
@@ -27,9 +28,10 @@ pub struct LastAttestation {
 }
 
 /// Manager stand-in exposing only the methods the transceiver calls: the inbound
-/// `attestation_received` and the `get_token` / `get_mode` / `token_decimals`
-/// queries `broadcast_id` reads. `fail_attestation` / `fail_query` inject the
-/// rejection and query-failure paths.
+/// `attestation_received`, the `get_owner` its admin calls check, and the
+/// `get_token` / `get_mode` / `token_decimals` queries `broadcast_id` reads.
+/// `fail_attestation` / `fail_query` inject the rejection and query-failure
+/// paths.
 #[contract]
 pub struct MockNttManager;
 
@@ -86,6 +88,14 @@ impl MockNttManager {
 
     pub fn token_decimals(env: Env) -> Result<u32, NttManagerError> {
         Ok(queryable(&env)?.decimals)
+    }
+
+    pub fn set_owner(env: Env, owner: Address) {
+        env.storage().instance().set(&OWNER, &owner);
+    }
+
+    pub fn get_owner(env: Env) -> Option<Address> {
+        env.storage().instance().get(&OWNER)
     }
 
     pub fn last_attestation(env: Env) -> Option<LastAttestation> {

@@ -54,6 +54,6 @@ pub trait TransceiverInterface {
     /// Replaces the contract WASM with the one identified by `new_wasm_hash`.
     ///
     /// The WASM must be installed on the network beforehand. Restricted to the
-    /// contract owner (see OZ `Ownable`).
+    /// manager's owner (see OZ `Ownable`).
     fn upgrade(env: Env, new_wasm_hash: BytesN<32>) -> Result<(), TransceiverError>;
 }

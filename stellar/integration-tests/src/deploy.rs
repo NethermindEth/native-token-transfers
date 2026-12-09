@@ -119,23 +119,11 @@ impl Transceiver {
     /// Deploys a fresh transceiver bound to `manager` + `wormhole_core`.
     /// Multiple transceivers can target the same manager — registry order
     /// determines the index used in attestation bitmaps.
-    pub fn deploy(
-        ctx: &TestContext,
-        owner: &str,
-        manager: &str,
-        wormhole_core: &str,
-    ) -> String {
+    pub fn deploy(ctx: &TestContext, manager: &str, wormhole_core: &str) -> String {
         cli::deploy(
             &ctx.admin_identity,
             &ctx.transceiver_wasm_path,
-            &[
-                "--owner",
-                owner,
-                "--manager",
-                manager,
-                "--wormhole_core",
-                wormhole_core,
-            ],
+            &["--manager", manager, "--wormhole_core", wormhole_core],
         )
     }
 }
@@ -196,12 +184,7 @@ impl Stack {
             opts.rate_limit_duration,
             &wormhole_core,
         );
-        let transceiver = Transceiver::deploy(
-            ctx,
-            &ctx.admin_address,
-            &manager,
-            &wormhole_core,
-        );
+        let transceiver = Transceiver::deploy(ctx, &manager, &wormhole_core);
         Self {
             mode: opts.mode,
             wormhole_core,
@@ -358,12 +341,7 @@ impl Stack {
     /// Wormhole core. Returns its contract id; the caller registers it via
     /// [`Self::register_transceiver_addr`].
     pub fn deploy_extra_transceiver(&self, ctx: &TestContext) -> String {
-        Transceiver::deploy(
-            ctx,
-            &ctx.admin_address,
-            &self.manager,
-            &self.wormhole_core,
-        )
+        Transceiver::deploy(ctx, &self.manager, &self.wormhole_core)
     }
 
     /// Reads the manager's `paused` getter.
@@ -792,42 +770,6 @@ impl Stack {
             "unpause",
             &["--caller", caller_addr],
         );
-    }
-
-    /// Initiates the transceiver's own OZ two-step ownership transfer —
-    /// separate from the manager's owner.
-    pub fn transceiver_transfer_ownership(
-        &self,
-        source: &str,
-        new_owner: &str,
-        live_until_ledger: u32,
-    ) {
-        let live_until_s = live_until_ledger.to_string();
-        cli::invoke(
-            source,
-            &self.transceiver,
-            "transfer_ownership",
-            &[
-                "--new_owner",
-                new_owner,
-                "--live_until_ledger",
-                &live_until_s,
-            ],
-        );
-    }
-
-    /// Completes the transceiver's two-step ownership transfer; `source` is
-    /// the pending new owner.
-    pub fn transceiver_accept_ownership(&self, source: &str) {
-        cli::invoke(source, &self.transceiver, "accept_ownership", &[]);
-    }
-
-    /// Reads the transceiver's current owner (G-address).
-    pub fn transceiver_owner(&self, ctx: &TestContext) -> String {
-        cli::invoke(&ctx.admin_identity, &self.transceiver, "get_owner", &[])
-            .as_str()
-            .expect("get_owner must return string")
-            .to_string()
     }
 }
 

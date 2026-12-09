@@ -4,34 +4,77 @@ mod common;
 #[path = "common/messages.rs"]
 mod messages;
 
+use common::manager::{MockNttManager, MockNttManagerClient};
 use common::setup;
-use common::wormhole::MockWormholeCoreClient;
+use common::wormhole::{MockWormholeCore, MockWormholeCoreClient};
 use messages::build_transceiver_payload;
-use soroban_sdk::{testutils::Address as _, Address, Bytes, BytesN, Env};
+use soroban_ntt_client::Mode;
+use soroban_sdk::{
+    testutils::{Address as _, MockAuth, MockAuthInvoke},
+    Address, Bytes, BytesN, Env, Error, IntoVal,
+};
+use stellar_ntt_transceiver::{TransceiverContract, TransceiverContractClient};
 
 const PEER_CHAIN: u32 = 2;
 const PEER_EMITTER: [u8; 32] = [0xCC; 32];
 const SOURCE_MANAGER: [u8; 32] = [0x11; 32];
 
-/// OZ two-step ownership: the new owner is only pending until they accept (owner
-/// unchanged), then ownership moves, and renouncing afterwards clears it.
-/// Catches the two-step Ownable not being wired up on the transceiver at all.
+/// The admin calls check the manager's current owner, not an owner fixed at
+/// deploy: after the manager's owner changes, each one asks the new owner to
+/// authorize. Catches the transceiver keeping its own owner, which a manager
+/// ownership handover would leave with the old key. `upgrade` shares the check
+/// but cannot succeed without an installed wasm, so only its rejection is
+/// covered, below.
 #[test]
-fn transfer_ownership_two_step_and_renounce() {
+fn admin_follows_manager_owner() {
     let env = Env::default();
     env.mock_all_auths();
     let t = setup(&env);
-    let owner = t.get_owner().unwrap();
+    let manager = MockNttManagerClient::new(&env, &t.get_manager());
+    let old_owner = manager.get_owner().unwrap();
     let new_owner = Address::generate(&env);
+    manager.set_owner(&new_owner);
+    let peer = BytesN::from_array(&env, &PEER_EMITTER);
 
-    t.transfer_ownership(&new_owner, &1000);
-    assert_eq!(t.get_owner(), Some(owner)); // pending, not yet accepted
+    env.mock_auths(&[MockAuth {
+        address: &old_owner,
+        invoke: &MockAuthInvoke {
+            contract: &t.address,
+            fn_name: "set_peer",
+            args: (PEER_CHAIN, peer.clone()).into_val(&env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(t.try_set_peer(&PEER_CHAIN, &peer).is_err());
 
-    t.accept_ownership();
-    assert_eq!(t.get_owner(), Some(new_owner.clone()));
+    env.mock_all_auths();
+    t.set_peer(&PEER_CHAIN, &peer);
+    assert_eq!(env.auths()[0].0, new_owner);
+    t.set_peer_enabled(&PEER_CHAIN, &false);
+    assert_eq!(env.auths()[0].0, new_owner);
+    t.pause(&new_owner);
+    assert_eq!(env.auths()[0].0, new_owner);
+    t.unpause(&new_owner);
+    assert_eq!(env.auths()[0].0, new_owner);
+}
 
-    t.renounce_ownership();
-    assert_eq!(t.get_owner(), None);
+/// A manager with no owner leaves the transceiver's admin calls with nobody to
+/// authorize them: they fail with `OwnerNotSet` (2100) even with every auth
+/// mocked, instead of skipping the check.
+#[test]
+fn admin_rejected_without_manager_owner() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = Address::generate(&env);
+    let manager = env.register(MockNttManager, (token, Mode::Burning, 7u32));
+    let core = env.register(MockWormholeCore, (0u64,));
+    let t =
+        TransceiverContractClient::new(&env, &env.register(TransceiverContract, (&manager, &core)));
+
+    assert_eq!(
+        t.try_set_peer(&PEER_CHAIN, &BytesN::from_array(&env, &PEER_EMITTER)),
+        Err(Err(Error::from_contract_error(2100).into()))
+    );
 }
 
 /// `unpause` clears the gate for every entrypoint: after pause then unpause, both
@@ -43,7 +86,9 @@ fn unpause_restores_io() {
     env.mock_all_auths();
     let t = setup(&env);
     let core = MockWormholeCoreClient::new(&env, &t.get_wormhole_core());
-    let owner = t.get_owner().unwrap();
+    let owner = MockNttManagerClient::new(&env, &t.get_manager())
+        .get_owner()
+        .unwrap();
     let peer = BytesN::from_array(&env, &PEER_EMITTER);
     t.set_peer(&PEER_CHAIN, &peer);
 
@@ -63,15 +108,17 @@ fn unpause_restores_io() {
     assert!(t.is_vaa_consumed(&PEER_CHAIN, &peer, &1));
 }
 
-/// Every owner-only entrypoint is gated: with the owner's authorization withheld,
-/// `set_peer`, `set_peer_enabled`, `pause`, `unpause`, and `upgrade` are each
-/// rejected.
+/// Every owner-only entrypoint is gated: with the manager owner's authorization
+/// withheld, `set_peer`, `set_peer_enabled`, `pause`, `unpause`, and `upgrade`
+/// are each rejected.
 #[test]
 fn privileged_setters_require_owner() {
     let env = Env::default();
     env.mock_all_auths();
     let t = setup(&env);
-    let owner = t.get_owner().unwrap();
+    let owner = MockNttManagerClient::new(&env, &t.get_manager())
+        .get_owner()
+        .unwrap();
     let emitter = BytesN::from_array(&env, &[1u8; 32]);
     let hash = BytesN::from_array(&env, &[2u8; 32]);
 
