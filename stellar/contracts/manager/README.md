@@ -24,7 +24,7 @@ The mode is fixed at deployment and determines how custody works.
 pub enum Mode { Locking = 0, Burning = 1 }
 ```
 
-The rule that conserves supply: if the source manager locks, the destination manager must burn-and-mint, and vice versa. Both sides locking, or both minting, breaks the accounting. Locking mode works with any token because it only calls `transfer`. Burning mode calls `burn` and `mint`, so the token must let the manager mint. See [`token_ops.rs`](src/token_ops.rs) for the exact calls; on a stock Stellar Asset Contract, burning mode requires the manager to be the token administrator.
+The rule that conserves supply: if the source manager locks, the destination manager must burn-and-mint, and vice versa. Both sides locking, or both minting, breaks the accounting. Locking mode only calls `transfer`, so it works with any token whose `transfer` credits exactly the amount sent; a fee-on-transfer token fails with `BadAmountAfterTransfer` (68). Burning mode calls `burn` and `mint`, so the token must let the manager mint. See [`token_ops.rs`](src/token_ops.rs) for the exact calls; on a stock Stellar Asset Contract, burning mode requires the manager to be the token administrator.
 
 ## Address resolution
 
@@ -243,7 +243,7 @@ The `NttManagerError` enum lives in [`soroban-ntt-client`](../soroban-ntt-client
 | 20, 30 | Uninitialized rate limit or state                                                        |
 | 40–49  | Transceiver registry, threshold, transceiver-call failures                               |
 | 50–55  | Peer registration and validation                                                         |
-| 60–67  | Transfer flow, including `RecipientNotRegistered` (66) and `WormholeCoreCallFailed` (67) |
+| 60–68  | Transfer flow, including `RecipientNotRegistered` (66) and `WormholeCoreCallFailed` (67) |
 | 80–84  | Attestation and redemption                                                               |
 
 Owner and pause failures are not in this enum. They come from the OpenZeppelin Stellar libraries: `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
