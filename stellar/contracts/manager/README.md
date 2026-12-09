@@ -144,7 +144,7 @@ Signatures are exact. Owner-gated methods carry `#[only_owner]` and take no expl
 ```rust
 __constructor(
     owner: Address,
-    token: Address,
+    token: Address,           // SEP-41, at most 255 decimals
     mode: Mode,
     chain_id: u32,            // Wormhole chain id; 61 for Stellar
     outbound_limit: u64,

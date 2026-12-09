@@ -30,7 +30,7 @@ pub enum NttManagerError {
     MessageTooShort = 1,
     /// NTT message prefix does not match the expected magic bytes.
     InvalidPrefix = 2,
-    /// Decimal value is outside the supported range (must be 1..=18).
+    /// Decimals are out of range: local token at most 255, wire at most 8.
     InvalidDecimals = 3,
     /// Chain identifier exceeds `u16::MAX`, which Wormhole chain IDs must fit in.
     ChainIdTooLarge = 4,

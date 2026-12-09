@@ -33,19 +33,21 @@ use crate::{state::Mode, storage::InstanceStorage};
 
 /// Queries the token contract for its decimal precision.
 ///
-/// Makes a cross-contract call to the token's `decimals()` function.
-pub fn query_token_decimals(env: &Env, token: &Address) -> u32 {
-    let client = token::Client::new(env, token);
-    client.decimals()
+/// Makes a cross-contract call to the token's `decimals()` function and
+/// returns `InvalidDecimals` if the value does not fit a `u8`.
+pub fn query_token_decimals(env: &Env, token: &Address) -> Result<u8, NttManagerError> {
+    u8::try_from(token::Client::new(env, token).decimals())
+        .map_err(|_| NttManagerError::InvalidDecimals)
 }
 
 /// Queries the managed token for its decimals on every call, as EVM, Solana
 /// and Sui do, rather than caching them.
 ///
-/// Returns `NotInitialized` if the contract has not been initialized.
-pub fn get_token_decimals(env: &Env) -> Result<u32, NttManagerError> {
+/// Returns `NotInitialized` if the contract has not been initialized, or
+/// `InvalidDecimals` if the token reports more than 255.
+pub fn get_token_decimals(env: &Env) -> Result<u8, NttManagerError> {
     let token = InstanceStorage::new(env).token()?;
-    Ok(query_token_decimals(env, &token))
+    query_token_decimals(env, &token)
 }
 
 /// Transfers tokens from the sender to this contract (locking mode).

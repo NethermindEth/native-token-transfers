@@ -56,8 +56,8 @@ impl ManagerContract {
     /// - Rate limiting parameters with configurable duration
     /// - Initial sequence number and counters
     ///
-    /// The token's decimals are queried so that an address that is not a token
-    /// fails the deploy.
+    /// The token's decimals are queried so that an address that is not a token,
+    /// or a token with more than 255 decimals, fails the deploy.
     #[allow(clippy::too_many_arguments)]
     pub fn __constructor(
         env: Env,
@@ -69,7 +69,9 @@ impl ManagerContract {
         rate_limit_duration: u64,
         wormhole_core: Address,
     ) {
-        query_token_decimals(&env, &token);
+        if let Err(err) = query_token_decimals(&env, &token) {
+            panic_with_error!(&env, err);
+        }
         let storage = InstanceStorage::new(&env);
 
         if chain_id == 0 {
@@ -168,16 +170,13 @@ impl ManagerContract {
 
         let our_decimals = get_token_decimals(&env)?;
 
-        let (trimmed, dust) = TrimmedAmount::trim(
-            amount as u128,
-            our_decimals as u8,
-            peer.token_decimals as u8,
-        )?;
+        let (trimmed, dust) =
+            TrimmedAmount::trim(amount as u128, our_decimals, peer.token_decimals as u8)?;
         if trimmed.is_zero() {
             return Err(NttManagerError::ZeroAmount);
         }
         // `transfer` also rejects an amount whose rate-limit value overflows.
-        trimmed.shift(our_decimals as u8)?;
+        trimmed.shift(our_decimals)?;
 
         Ok((trimmed.amount, dust as u64))
     }
@@ -375,7 +374,7 @@ impl NttManagerInterface for ManagerContract {
     }
 
     fn token_decimals(env: Env) -> Result<u32, NttManagerError> {
-        get_token_decimals(&env)
+        get_token_decimals(&env).map(u32::from)
     }
 
     fn get_peer(env: Env, chain_id: u32) -> Option<NttManagerPeer> {

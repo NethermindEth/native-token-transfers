@@ -124,6 +124,49 @@ fn transfer_rejects_amount_that_trims_to_zero() {
     );
 }
 
+/// A token with more than 255 decimals fails the deploy with `InvalidDecimals`.
+#[test]
+#[should_panic(expected = "Error(Contract, #3)")]
+fn constructor_rejects_token_decimals_above_u8() {
+    let env = Env::default();
+    let token = env.register(MockToken, (256u32,));
+    setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+}
+
+/// The token's decimals are checked on every read: 256, which a `u8` cast
+/// wraps to 0, fails with `InvalidDecimals` instead of sending 5 raw units
+/// as 5 whole tokens.
+#[test]
+fn transfer_rejects_token_decimals_changed_above_u8() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env.register(MockToken, (7u32,));
+    let (_, client) =
+        setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    add_transceiver(&env, &client, 0, false);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &[0xAA; 32]),
+        &8,
+        &u64::MAX,
+    );
+    let sender = Address::generate(&env);
+    MockTokenClient::new(&env, &token).mint(&sender, &5);
+    env.as_contract(&token, || {
+        env.storage().instance().set(&symbol_short!("dec"), &256u32)
+    });
+    let recipient = BytesN::from_array(&env, &[0x22; 32]);
+
+    assert_eq!(
+        client.try_quote_transfer(&5, &DEST_CHAIN),
+        Err(Ok(NttManagerError::InvalidDecimals))
+    );
+    assert_eq!(
+        client.try_transfer(&sender, &5, &DEST_CHAIN, &recipient, &false),
+        Err(Ok(NttManagerError::InvalidDecimals))
+    );
+}
+
 /// A queued transfer's events (`OutboundTransferRateLimited` with the capacity,
 /// then `OutboundTransferCancelled` or `TransferSent`) report the queued amount
 /// in the token's decimals, as on EVM, not at the 8 rate-limit or 6 wire

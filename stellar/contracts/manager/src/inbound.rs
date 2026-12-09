@@ -127,8 +127,8 @@ fn execute_inbound_transfer(
     };
 
     let our_decimals = get_token_decimals(env)?;
-    let release_amount = transfer.amount.untrim(our_decimals as u8) as i128;
-    let rate_amount = transfer.amount.shift(our_decimals as u8)?;
+    let release_amount = transfer.amount.untrim(our_decimals) as i128;
+    let rate_amount = transfer.amount.shift(our_decimals)?;
 
     let rate_result = consume_or_delay_inbound(env, source_chain, rate_amount)?;
 
