@@ -21,7 +21,8 @@ use wormhole_soroban_client::WormholeError;
 ///
 /// Owner auth failures surface as OZ `OwnableError` (2100..=2102) and
 /// `RoleTransferError` (2200..=2203). Pause failures surface as
-/// `PausableError::EnforcedPause = 1000`.
+/// `PausableError::EnforcedPause = 1000`, or `ExpectedPause = 1001` from
+/// `set_token_admin`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[contracterror]
 #[repr(u32)]

@@ -22,12 +22,14 @@ use soroban_ntt_client::{
     NttManagerInterface, NttManagerPeer, OutboundQueuedTransfer, RateLimitParams,
     RateLimiterInterface, TransceiverClient, TransceiverFee, TrimmedAmount,
 };
-use soroban_sdk::{contract, contractimpl, panic_with_error, Address, Bytes, BytesN, Env, Vec};
+use soroban_sdk::{
+    contract, contractimpl, panic_with_error, token, Address, Bytes, BytesN, Env, Vec,
+};
 pub use state::AttestationResult;
 use state::{Mode, TransferResult};
 use stellar_access::ownable::{self, Ownable};
 use stellar_contract_utils::pausable::{self, Pausable};
-use stellar_macros::{only_owner, when_not_paused};
+use stellar_macros::{only_owner, when_not_paused, when_paused};
 use storage::{
     AttestationEntry, InboundQueueEntry, InstanceStorage, OutboundQueueEntry, PeerEntry,
     TransceiverEntry,
@@ -229,6 +231,24 @@ impl ManagerContract {
     #[only_owner]
     pub fn upgrade(env: Env, new_wasm_hash: BytesN<32>) -> Result<(), NttManagerError> {
         env.deployer().update_current_contract_wasm(new_wasm_hash);
+        Ok(())
+    }
+
+    /// Hands the admin role of a Stellar Asset Contract token to `new_admin`.
+    ///
+    /// Burning mode needs the manager to be the token admin, and only the
+    /// manager can call `set_admin` for itself. Restricted to the owner while
+    /// paused, as Solana gates its token-authority handoff. The call traps
+    /// unless the manager is the token admin, and on a token without
+    /// `set_admin`; such tokens control their minters themselves.
+    ///
+    /// # Errors
+    /// - `NotInitialized` if the token is not set
+    #[only_owner]
+    #[when_paused]
+    pub fn set_token_admin(env: Env, new_admin: Address) -> Result<(), NttManagerError> {
+        let token = InstanceStorage::new(&env).token()?;
+        token::StellarAssetClient::new(&env, &token).set_admin(&new_admin);
         Ok(())
     }
 
