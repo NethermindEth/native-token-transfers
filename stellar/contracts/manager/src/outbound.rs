@@ -112,7 +112,7 @@ fn send_transfer(
 /// rate limit is exceeded, returns tokens and fails with `TransferExceedsRateLimit`.
 ///
 /// # Errors
-/// - `ZeroAmount` if amount is zero or negative
+/// - `ZeroAmount` if amount is zero or negative, or trims to zero
 /// - `InvalidRecipient` if recipient is all zeros
 /// - `PeerNotFound` if no peer registered for recipient chain
 /// - `NoEnabledTransceivers` if no transceivers are enabled
@@ -150,6 +150,9 @@ pub fn transfer_internal(
         our_decimals as u8,
         peer.token_decimals as u8,
     )?;
+    if trimmed.is_zero() {
+        return Err(NttManagerError::ZeroAmount);
+    }
     let rate_amount = trimmed.shift(our_decimals as u8)?;
 
     custody_tokens(env, sender, transfer_amount as i128)?;

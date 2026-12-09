@@ -100,6 +100,30 @@ fn transfer_rejects_amount_overflow() {
     );
 }
 
+/// A dust-only amount trims to zero and fails with `ZeroAmount`, though a zero
+/// amount would pass even an outbound limit of 0.
+#[test]
+fn transfer_rejects_amount_that_trims_to_zero() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env.register(MockToken, (7u32,));
+    let (_, client) = setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, 0, 3600, &token);
+    add_transceiver(&env, &client, 0, false);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &[0xAA; 32]),
+        &6,
+        &u64::MAX,
+    );
+    let sender = Address::generate(&env);
+    let recipient = BytesN::from_array(&env, &[0x22; 32]);
+
+    assert_eq!(
+        client.try_transfer(&sender, &9, &DEST_CHAIN, &recipient, &false),
+        Err(Ok(NttManagerError::ZeroAmount))
+    );
+}
+
 /// A queued transfer's events (`OutboundTransferRateLimited` with the capacity,
 /// then `OutboundTransferCancelled` or `TransferSent`) report the queued amount
 /// in the token's decimals, as on EVM, not at the 8 rate-limit or 6 wire
