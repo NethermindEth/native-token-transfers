@@ -89,11 +89,12 @@ pub enum NttManagerError {
     InvalidRecipient = 61,
     /// Transfer would exceed the configured rate limit and `should_queue` was false.
     TransferExceedsRateLimit = 62,
-    /// No outbound transfer is queued for the given sequence.
+    /// No transfer is queued under the given key.
     TransferNotQueued = 63,
     /// Queued inbound transfer is not yet eligible for release.
     TransferNotReleasable = 64,
-    /// The caller is not the original sender of the queued outbound transfer.
+    /// Not returned: the outbound queue is keyed by sender, so a canceller
+    /// reaches only its own entries and gets `TransferNotQueued` otherwise.
     CancellerNotSender = 65,
     /// Inbound recipient has not registered its address on the Wormhole core
     /// registry, so the hashed `to` cannot be resolved. Retryable: register and redeem again.

@@ -328,24 +328,23 @@ describe("rate limiting", () => {
     const { sequence, queued } = await stack.ntt.getTransferResult(hashes[0]!);
     expect(queued).toBe(true);
 
-    // The queue entry is keyed by sequence rather than by digest, since a
-    // queued outbound transfer has not been turned into a message yet.
-    const item = await stack.ntt.getOutboundQueuedTransfer(sequence);
+    // The queue entry is keyed by sender and that sender's queue id.
+    const sender = adminAddress();
+    const id = (await stack.ntt.getOutboundQueueNonce(sender)) - 1n;
+    const item = await stack.ntt.getOutboundQueuedTransfer(sender, id);
     expect(item).not.toBeNull();
     expect(item?.sender).toBe(admin.publicKey());
+    expect(item?.sequence).toBe(sequence);
     expect(item?.amount).toEqual({
       decimals: PEER_DECIMALS,
       amount: OVER_LIMIT,
     });
 
     await completeAfterWindow(
-      () =>
-        drive(
-          stack.ntt.completeOutboundQueuedTransfer(sequence, adminAddress())
-        ),
+      () => drive(stack.ntt.completeOutboundQueuedTransfer(sender, id, sender)),
       item!.releaseTimestamp
     );
-    expect(await stack.ntt.getOutboundQueuedTransfer(sequence)).toBeNull();
+    expect(await stack.ntt.getOutboundQueuedTransfer(sender, id)).toBeNull();
   });
 
   it("queues an over-limit inbound transfer, then releases it", async () => {

@@ -274,6 +274,7 @@ where
 pub type PeerEntry<'a> = PersistentEntry<'a, NttManagerPeer>;
 pub type AttestationEntry<'a> = PersistentEntry<'a, AttestationInfo>;
 pub type OutboundQueueEntry<'a> = PersistentEntry<'a, OutboundQueuedTransfer>;
+pub type OutboundQueueNonceEntry<'a> = PersistentEntry<'a, u64>;
 pub type InboundQueueEntry<'a> = PersistentEntry<'a, InboundQueuedTransfer>;
 pub type TransceiverEntry<'a> = PersistentEntry<'a, TransceiverInfo>;
 pub type TransceiverIndexEntry<'a> = PersistentEntry<'a, u32>;
@@ -311,14 +312,27 @@ impl<'a> PersistentEntry<'a, AttestationInfo> {
 
 impl<'a> PersistentEntry<'a, OutboundQueuedTransfer> {
     #[inline]
-    pub fn new(env: &'a Env, sequence: u64) -> Self {
-        Self::from_key(env, DataKey::OutboundQueue(sequence))
+    pub fn new(env: &'a Env, sender: &Address, id: u64) -> Self {
+        Self::from_key(env, DataKey::OutboundQueueBySender(sender.clone(), id))
     }
 
-    /// Returns `TransferNotQueued` if no transfer exists at this sequence.
+    /// Returns `TransferNotQueued` if `sender` has no transfer queued under this id.
     #[inline]
     pub fn get_or_err(&self) -> Result<OutboundQueuedTransfer, NttManagerError> {
         self.get().ok_or(NttManagerError::TransferNotQueued)
+    }
+}
+
+impl<'a> PersistentEntry<'a, u64> {
+    #[inline]
+    pub fn new(env: &'a Env, sender: &Address) -> Self {
+        Self::from_key(env, DataKey::OutboundQueueNonce(sender.clone()))
+    }
+
+    /// Returns 0 if `sender` has never queued an outbound transfer.
+    #[inline]
+    pub fn get_or_default(&self) -> u64 {
+        self.get().unwrap_or(0)
     }
 }
 

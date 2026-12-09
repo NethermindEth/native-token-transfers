@@ -1590,6 +1590,7 @@ dependencies = [
 name = "stellar-ntt-manager"
 version = "0.1.0"
 dependencies = [
+ "soroban-env-host",
  "soroban-ntt-client",
  "soroban-sdk",
  "stellar-access",

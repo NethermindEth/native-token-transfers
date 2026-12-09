@@ -196,6 +196,8 @@ export function decodeInboundQueuedTransfer(
 
 export type OutboundQueuedTransfer = {
   sender: string;
+  /** The message sequence taken at queue time; completion sends under it. */
+  sequence: bigint;
   amount: TrimmedAmount;
   recipientChain: number;
   recipientNttManager: Uint8Array;
@@ -212,6 +214,7 @@ export function decodeOutboundQueuedTransfer(
   const s = struct(value, "OutboundQueuedTransfer");
   return {
     sender: field(s, "sender", isString),
+    sequence: field(s, "sequence", isBigint),
     amount: decodeTrimmedAmount(s["amount"]),
     recipientChain: field(s, "recipient_chain", isNumber),
     recipientNttManager: field(s, "recipient_ntt_manager", isBytes),

@@ -17,5 +17,7 @@ stellar-macros = { workspace = true }
 
 [dev-dependencies]
 soroban-sdk = { workspace = true, features = ["testutils"] }
+# The version soroban-sdk resolves to, for the footprint enforcement it does not re-export.
+soroban-env-host = { version = "=25.0.1", features = ["testutils"] }
 soroban-ntt-client = { workspace = true }
 wormhole-soroban-client = { workspace = true }

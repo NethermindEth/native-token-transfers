@@ -94,6 +94,7 @@ const managerState: Record<string, unknown> = {
     release_timestamp: 1700000042n,
   },
   get_outbound_queue_item: null,
+  get_outbound_queue_nonce: 3n,
 };
 
 /** The transceiver's own read surface, keyed the same way. */
@@ -421,7 +422,20 @@ describe("StellarNtt rate limits", () => {
     await expect(
       ntt().getInboundQueuedTransfer("Ethereum", message)
     ).resolves.toBeNull();
-    await expect(ntt().getOutboundQueuedTransfer(1n)).resolves.toBeNull();
+    await expect(
+      ntt().getOutboundQueuedTransfer(new StellarAddress(OWNER), 1n)
+    ).resolves.toBeNull();
+    expect(calls.at(-1)!.args.map((arg) => scValToNative(arg))).toEqual([
+      OWNER,
+      1n,
+    ]);
+  });
+
+  it("keys the outbound queue by sender", async () => {
+    await expect(
+      ntt().getOutboundQueueNonce(new StellarAddress(OTHER))
+    ).resolves.toEqual(3n);
+    expect(calls[0]!.args.map((arg) => scValToNative(arg))).toEqual([OTHER]);
   });
 });
 
@@ -901,20 +915,20 @@ describe("StellarNtt queue completion", () => {
     });
   });
 
-  it("keys the outbound queue by sequence, not digest", async () => {
+  it("keys the outbound queue by sender and id, not digest", async () => {
     const payer = new StellarAddress(OWNER);
     const [completed] = await collect(
-      ntt().completeOutboundQueuedTransfer(7n, payer)
+      ntt().completeOutboundQueuedTransfer(new StellarAddress(OTHER), 7n, payer)
     );
     expect(invocation(completed!)).toEqual({
       contract: MANAGER,
       method: "complete_queued_transfer",
-      args: [OWNER, 7n],
+      args: [OWNER, OTHER, 7n],
     });
 
-    // Canceling is sender-gated, so the sender goes over the ABI as well.
+    // Canceling is sender-gated, so the sender also authorizes.
     const [cancelled] = await collect(
-      ntt().cancelOutboundQueuedTransfer(7n, payer)
+      ntt().cancelOutboundQueuedTransfer(payer, 7n)
     );
     expect(invocation(cancelled!)).toEqual({
       contract: MANAGER,
@@ -989,7 +1003,7 @@ describe("StellarNtt.prepare auth checks", () => {
       ntt().setPeer(peer, 18, 1000n, owner),
       ntt().setThreshold(2, owner),
       ntt().pause(owner),
-      ntt().cancelOutboundQueuedTransfer(7n, owner),
+      ntt().cancelOutboundQueuedTransfer(owner, 7n),
       ntt().setTransceiverPeer(0, peer, owner),
       foreign.setPeer(peer, 18, 1000n, owner),
     ])
@@ -1192,7 +1206,7 @@ describe("StellarNtt transfer auth bounds", () => {
 
   it("lets a queued completion pay transceiver fees and move no token", async () => {
     const complete = () =>
-      collect(ntt().completeOutboundQueuedTransfer(7n, sender));
+      collect(ntt().completeOutboundQueuedTransfer(sender, 7n, sender));
     recordAuth = sourceAuth(move(XLM, TRANSCEIVER, 200n));
     await expect(complete()).resolves.toHaveLength(1);
 

@@ -561,40 +561,40 @@ impl Stack {
         )
     }
 
-    /// Reads the outbound queue entry for `sequence`. Returns
+    /// Reads `ctx.admin_address`'s outbound queue entry under `id`. Returns
     /// `Value::Null` if the slot is empty (released, cancelled, or never
     /// queued).
-    pub fn outbound_queue_item(&self, ctx: &TestContext, sequence: u64) -> Value {
-        let s = sequence.to_string();
+    pub fn outbound_queue_item(&self, ctx: &TestContext, id: u64) -> Value {
+        let s = id.to_string();
         cli::invoke(
             &ctx.admin_identity,
             &self.manager,
             "get_outbound_queue_item",
-            &["--sequence", &s],
+            &["--sender", &ctx.admin_address, "--id", &s],
         )
     }
 
-    /// Cancels a queued outbound transfer for `ctx.admin_address`, refunding
-    /// the queued amount.
-    pub fn cancel_queued_transfer(&self, ctx: &TestContext, sequence: u64) {
-        let s = sequence.to_string();
+    /// Cancels `ctx.admin_address`'s queued outbound transfer under `id`,
+    /// refunding the queued amount.
+    pub fn cancel_queued_transfer(&self, ctx: &TestContext, id: u64) {
+        let s = id.to_string();
         cli::invoke(
             &ctx.admin_identity,
             &self.manager,
             "cancel_queued_transfer",
-            &["--sender", &ctx.admin_address, "--sequence", &s],
+            &["--sender", &ctx.admin_address, "--id", &s],
         );
     }
 
-    /// Releases a queued outbound transfer once its rate-limit window has
-    /// elapsed.
-    pub fn complete_queued_transfer(&self, ctx: &TestContext, sequence: u64) {
-        let s = sequence.to_string();
+    /// Releases `ctx.admin_address`'s queued outbound transfer under `id` once
+    /// its rate-limit window has elapsed.
+    pub fn complete_queued_transfer(&self, ctx: &TestContext, id: u64) {
+        let s = id.to_string();
         cli::invoke(
             &ctx.admin_identity,
             &self.manager,
             "complete_queued_transfer",
-            &["--payer", &ctx.admin_address, "--sequence", &s],
+            &["--payer", &ctx.admin_address, "--sender", &ctx.admin_address, "--id", &s],
         );
     }
 
@@ -604,14 +604,14 @@ impl Stack {
     pub fn try_complete_queued_transfer(
         &self,
         ctx: &TestContext,
-        sequence: u64,
+        id: u64,
     ) -> Result<Value, cli::CliError> {
-        let s = sequence.to_string();
+        let s = id.to_string();
         cli::try_invoke(
             &ctx.admin_identity,
             &self.manager,
             "complete_queued_transfer",
-            &["--payer", &ctx.admin_address, "--sequence", &s],
+            &["--payer", &ctx.admin_address, "--sender", &ctx.admin_address, "--id", &s],
         )
     }
 

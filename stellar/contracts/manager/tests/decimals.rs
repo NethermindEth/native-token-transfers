@@ -204,13 +204,15 @@ fn queued_transfer_events_use_token_decimals() {
             }
             .to_xdr(&env, &client.address),
             OutboundTransferQueued {
-                queue_sequence: queued.sequence
+                queue_sequence: queued.sequence,
+                sender: sender.clone(),
+                id: 0,
             }
             .to_xdr(&env, &client.address),
         ]
     );
 
-    client.cancel_queued_transfer(&sender, &queued.sequence);
+    client.cancel_queued_transfer(&sender, &0);
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
         std::vec![OutboundTransferCancelled {
@@ -225,10 +227,10 @@ fn queued_transfer_events_use_token_decimals() {
         amount + 7
     );
 
-    let queued = client.transfer(&sender, &(amount + 7), &DEST_CHAIN, &recipient, &true);
-    let item = client.get_outbound_queue_item(&queued.sequence).unwrap();
+    client.transfer(&sender, &(amount + 7), &DEST_CHAIN, &recipient, &true);
+    let item = client.get_outbound_queue_item(&sender, &1).unwrap();
     env.ledger().set_timestamp(item.release_timestamp);
-    let sent = client.complete_queued_transfer(&sender, &queued.sequence);
+    let sent = client.complete_queued_transfer(&sender, &sender, &1);
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
         std::vec![TransferSent {

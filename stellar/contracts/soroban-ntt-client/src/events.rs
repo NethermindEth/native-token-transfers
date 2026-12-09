@@ -185,16 +185,24 @@ pub fn emit_outbound_transfer_cancelled(
     .publish(env);
 }
 
-/// Outbound transfer deferred to the rate-limit queue.
+/// Outbound transfer deferred to the rate-limit queue. `sender` and `id` key
+/// the queue entry that completion and cancellation take.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct OutboundTransferQueued {
     #[topic]
     pub queue_sequence: u64,
+    pub sender: Address,
+    pub id: u64,
 }
 
-pub fn emit_outbound_transfer_queued(env: &Env, queue_sequence: u64) {
-    OutboundTransferQueued { queue_sequence }.publish(env);
+pub fn emit_outbound_transfer_queued(env: &Env, queue_sequence: u64, sender: &Address, id: u64) {
+    OutboundTransferQueued {
+        queue_sequence,
+        sender: sender.clone(),
+        id,
+    }
+    .publish(env);
 }
 
 /// Companion to [`OutboundTransferQueued`] carrying the sender context.

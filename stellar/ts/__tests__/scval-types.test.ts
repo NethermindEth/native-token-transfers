@@ -120,6 +120,7 @@ describe("ScVal decoders", () => {
           val: u32(7),
         }),
       ]),
+      sequence: u64(9n),
       recipient_chain: u32(2),
       recipient_ntt_manager: bytes(0x02),
       recipient: bytes(0x03),
@@ -130,6 +131,7 @@ describe("ScVal decoders", () => {
 
     expect(decodeOutboundQueuedTransfer(outbound)).toEqual({
       sender: ACCOUNT,
+      sequence: 9n,
       amount: { amount: 5n, decimals: 7 },
       recipientChain: 2,
       recipientNttManager: Buffer.alloc(32, 0x02),

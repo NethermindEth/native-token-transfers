@@ -18,7 +18,7 @@ use crate::{
     peers::{get_peer, refill_inbound},
     rate_limit::{consume_or_delay_outbound, RateLimitResult},
     state::{OutboundQueuedTransfer, TransferResult},
-    storage::{InstanceStorage, OutboundQueueEntry},
+    storage::{InstanceStorage, OutboundQueueEntry, OutboundQueueNonceEntry},
     token_ops::{custody_tokens, get_token_decimals, release_tokens},
     transceivers::{get_enabled_bitmap, get_enabled_transceivers},
 };
@@ -112,6 +112,9 @@ fn send_transfer(
 /// rate limit is exceeded, fails with `TransferExceedsRateLimit` and the host rolls
 /// back custody.
 ///
+/// A queued transfer is stored under the sender and the sender's next queue id,
+/// so no other sender's transfer can change the key a simulation declared.
+///
 /// # Errors
 /// - `ZeroAmount` if amount is zero or negative, or trims to zero
 /// - `InvalidRecipient` if recipient is all zeros
@@ -202,6 +205,7 @@ pub fn transfer_internal(
 
             let queued = OutboundQueuedTransfer {
                 sender: sender.clone(),
+                sequence,
                 amount: trimmed,
                 recipient_chain,
                 recipient_ntt_manager: peer.address.clone(),
@@ -211,8 +215,11 @@ pub fn transfer_internal(
                 additional_payload: additional_payload.clone(),
             };
 
-            OutboundQueueEntry::new(env, sequence).set(&queued);
-            emit_outbound_transfer_queued(env, sequence);
+            let nonce = OutboundQueueNonceEntry::new(env, sender);
+            let id = nonce.get_or_default();
+            nonce.set(&(id + 1));
+            OutboundQueueEntry::new(env, sender, id).set(&queued);
+            emit_outbound_transfer_queued(env, sequence, sender, id);
 
             let message_id = sequence_to_message_id(env, sequence);
             let sender_bytes = hash_address(env, sender);
@@ -245,14 +252,15 @@ pub fn transfer_internal(
 /// match those returned when the transfer was queued.
 ///
 /// # Errors
-/// - `TransferNotQueued` if no transfer exists for the given sequence
+/// - `TransferNotQueued` if `sender` has no transfer queued under `id`
 /// - `TransferNotReleasable` if current time is before release timestamp
 pub fn complete_outbound_queued_transfer(
     env: &Env,
     payer: &Address,
-    sequence: u64,
+    sender: &Address,
+    id: u64,
 ) -> Result<TransferResult, NttManagerError> {
-    let entry = OutboundQueueEntry::new(env, sequence);
+    let entry = OutboundQueueEntry::new(env, sender, id);
     let queued = entry.get_or_err()?;
 
     let now = env.ledger().timestamp();
@@ -274,31 +282,27 @@ pub fn complete_outbound_queued_transfer(
         source_token: queued.source_token.clone(),
         additional_payload: queued.additional_payload.clone(),
     };
-    let digest = send_transfer(env, &queued.sender, payer, sequence, &message)?;
+    let digest = send_transfer(env, sender, payer, queued.sequence, &message)?;
 
-    Ok(TransferResult::immediate(sequence, digest))
+    Ok(TransferResult::immediate(queued.sequence, digest))
 }
 
 /// Cancels a queued outbound transfer and refunds tokens to the sender.
 ///
-/// Only the original sender can cancel their queued transfer. Removes the transfer
-/// from persistent storage and releases the tokens back to the sender. The refund
-/// amount is calculated by expanding the trimmed amount back to the token's decimals.
+/// The queue is keyed by sender, so only the original sender reaches their
+/// queued transfer. Removes the transfer from persistent storage and releases the
+/// tokens back to the sender. The refund amount is calculated by expanding the
+/// trimmed amount back to the token's decimals.
 ///
 /// # Errors
-/// - `TransferNotQueued` if no transfer exists for the given sequence
-/// - `CancellerNotSender` if caller is not the original sender
+/// - `TransferNotQueued` if `sender` has no transfer queued under `id`
 pub fn cancel_outbound_queued_transfer(
     env: &Env,
     sender: &Address,
-    sequence: u64,
+    id: u64,
 ) -> Result<(), NttManagerError> {
-    let entry = OutboundQueueEntry::new(env, sequence);
+    let entry = OutboundQueueEntry::new(env, sender, id);
     let queued = entry.get_or_err()?;
-
-    if queued.sender != *sender {
-        return Err(NttManagerError::CancellerNotSender);
-    }
 
     entry.remove();
 
@@ -306,7 +310,7 @@ pub fn cancel_outbound_queued_transfer(
     let refund_amount = queued.amount.untrim(token_decimals) as i128;
 
     release_tokens(env, sender, refund_amount)?;
-    emit_outbound_transfer_cancelled(env, sequence, sender, refund_amount);
+    emit_outbound_transfer_cancelled(env, queued.sequence, sender, refund_amount);
 
     Ok(())
 }
