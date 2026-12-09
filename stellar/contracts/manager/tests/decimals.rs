@@ -124,12 +124,12 @@ fn transfer_rejects_amount_that_trims_to_zero() {
     );
 }
 
-/// A token with more than 18 decimals fails the deploy with `InvalidDecimals`.
+/// A token with more than 255 decimals fails the deploy with `InvalidDecimals`.
 #[test]
 #[should_panic(expected = "Error(Contract, #3)")]
-fn constructor_rejects_token_decimals_above_18() {
+fn constructor_rejects_token_decimals_above_u8() {
     let env = Env::default();
-    let token = env.register(MockToken, (19u32,));
+    let token = env.register(MockToken, (256u32,));
     setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
 }
 
@@ -137,7 +137,7 @@ fn constructor_rejects_token_decimals_above_18() {
 /// wraps to 0, fails with `InvalidDecimals` instead of sending 5 raw units
 /// as 5 whole tokens.
 #[test]
-fn transfer_rejects_token_decimals_changed_above_18() {
+fn transfer_rejects_token_decimals_changed_above_u8() {
     let env = Env::default();
     env.mock_all_auths();
     let token = env.register(MockToken, (7u32,));

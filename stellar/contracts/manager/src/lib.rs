@@ -57,7 +57,7 @@ impl ManagerContract {
     /// - Initial sequence number and counters
     ///
     /// The token's decimals are queried so that an address that is not a token,
-    /// or a token with more than 18 decimals, fails the deploy.
+    /// or a token with more than 255 decimals, fails the deploy.
     #[allow(clippy::too_many_arguments)]
     pub fn __constructor(
         env: Env,
