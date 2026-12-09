@@ -1,4 +1,6 @@
-use soroban_ntt_client::{NttManagerError, NttManagerPeer, RateLimitParams, TransferResult};
+use soroban_ntt_client::{
+    native_token, NttManagerError, NttManagerPeer, RateLimitParams, TransferResult,
+};
 use soroban_sdk::{
     contract, contractimpl, contracttype, symbol_short,
     testutils::{Address as _, MockAuth, MockAuthInvoke},
@@ -119,6 +121,33 @@ impl MockManager {
     }
 }
 
+/// Stands in for the native XLM contract, which a test cannot mint from.
+#[contract]
+pub struct MockXlm;
+
+#[contractimpl]
+impl MockXlm {
+    pub fn mint(env: Env, to: Address, amount: i128) {
+        Self::credit(&env, &to, amount);
+    }
+
+    pub fn balance(env: Env, id: Address) -> i128 {
+        env.storage().instance().get(&id).unwrap_or(0)
+    }
+
+    pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+        from.require_auth();
+        Self::credit(&env, &from, -amount);
+        Self::credit(&env, &to, amount);
+    }
+
+    fn credit(env: &Env, id: &Address, amount: i128) {
+        let balance = Self::balance(env.clone(), id.clone()) + amount;
+        assert!(balance >= 0, "insufficient balance");
+        env.storage().instance().set(id, &balance);
+    }
+}
+
 /// Records every field the wrapper forwarded to `request_execution`.
 #[contracttype]
 pub struct RecordedRequest {
@@ -133,9 +162,9 @@ pub struct RecordedRequest {
     pub relay_instructions: Bytes,
 }
 
-/// Requires the payer's authorization, then records the request. Returns
-/// `QuoteExpired` instead once `set_fail` arms it, standing in for any executor
-/// rejection.
+/// Requires the payer's authorization, then records the request and pulls the
+/// fee in XLM from the payer, as the executor does. Returns `QuoteExpired`
+/// instead once `set_fail` arms it, standing in for any executor rejection.
 #[contract]
 pub struct MockExecutor;
 
@@ -166,6 +195,7 @@ impl MockExecutor {
         {
             return Err(ExecutorError::QuoteExpired);
         }
+        token::Client::new(&env, &native_token(&env)).transfer(&payer, &payee, &amount);
         env.storage().instance().set(
             &symbol_short!("req"),
             &RecordedRequest {
@@ -242,6 +272,8 @@ fn setup(env: &Env) -> Fixture<'_> {
         signed_quote: Bytes::from_array(env, &[0xEE; 8]),
         relay_instructions: Bytes::from_array(env, &[0xAB; 4]),
     };
+    let xlm = env.register_at(&native_token(env), MockXlm, ());
+    MockXlmClient::new(env, &xlm).mint(&sender, &exec.amount);
 
     Fixture {
         env: env.clone(),
@@ -275,11 +307,16 @@ impl Fixture<'_> {
     fn token_balance(&self, addr: &Address) -> i128 {
         token::Client::new(&self.env, &self.token).balance(addr)
     }
+
+    fn xlm_balance(&self, addr: &Address) -> i128 {
+        token::Client::new(&self.env, &native_token(&self.env)).balance(addr)
+    }
 }
 
 // The wrapper must pay the referrer the trimmed fee, bridge the remainder with
-// should_queue = false, and forward the executor its verbatim arguments plus the
-// ERN1 request for this transfer. Guards the entire happy-path payload.
+// should_queue = false, pay the executor's fee out of the sender's XLM as the
+// payer itself, and forward the executor its verbatim arguments plus the ERN1
+// request for this transfer. Guards the entire happy-path payload.
 #[test]
 fn pays_referrer_and_forwards_executor_request() {
     let env = Env::default();
@@ -313,7 +350,7 @@ fn pays_referrer_and_forwards_executor_request() {
         .unwrap();
     assert_eq!(req.dst_chain, DEST_CHAIN);
     assert_eq!(req.dst_addr, f.peer_addr);
-    assert_eq!(req.payer, f.sender);
+    assert_eq!(req.payer, f.wrapper.address);
     assert_eq!(req.payee, f.exec.payee);
     assert_eq!(req.amount, f.exec.amount);
     assert_eq!(req.refund, f.exec.refund);
@@ -323,6 +360,10 @@ fn pays_referrer_and_forwards_executor_request() {
         req.request,
         encoding::ntt_request(&env, SRC_CHAIN as u16, &f.manager, SEQUENCE)
     );
+
+    assert_eq!(f.xlm_balance(&f.exec.payee), f.exec.amount);
+    assert_eq!(f.xlm_balance(&f.sender), 0);
+    assert_eq!(f.xlm_balance(&f.wrapper.address), 0);
 }
 
 // With dbps = 0 no referrer is paid and the full amount is bridged, while the
@@ -382,16 +423,17 @@ fn missing_peer_returns_peer_not_found() {
         .is_none());
 }
 
-// A single sender-rooted authorization must cover all three sub-invocations —
-// the referrer fee, the manager transfer, and the executor request — proving the
-// wrapper propagates auth rather than requiring independent signatures.
+// A single sender-rooted authorization must cover the referrer fee, the
+// manager transfer and the XLM fee paid to the wrapper, and nothing in it may
+// name the manager's sequence: a transfer that lands between signing and
+// submission moves it on. The wrapper must authorize the executor's XLM pull
+// itself, since the sender signs no executor call.
 #[test]
 fn authorized_under_single_sender_auth() {
     let env = Env::default();
     let f = setup(&env);
     let fee = fee::referrer_fee(AMOUNT, DBPS, SRC_DECIMALS as u8, DST_DECIMALS as u8).unwrap();
     let destination = f.destination(DEST_CHAIN);
-    let request = encoding::ntt_request(&env, SRC_CHAIN as u16, &f.manager, SEQUENCE);
 
     env.mock_auths(&[MockAuth {
         address: &f.sender,
@@ -428,19 +470,9 @@ fn authorized_under_single_sender_auth() {
                     sub_invokes: &[],
                 },
                 MockAuthInvoke {
-                    contract: &f.executor,
-                    fn_name: "request_execution",
-                    args: (
-                        DEST_CHAIN,
-                        f.peer_addr.clone(),
-                        f.exec.refund.clone(),
-                        f.sender.clone(),
-                        f.exec.payee.clone(),
-                        f.exec.amount,
-                        f.exec.signed_quote.clone(),
-                        request,
-                        f.exec.relay_instructions.clone(),
-                    )
+                    contract: &native_token(&env),
+                    fn_name: "transfer",
+                    args: (f.sender.clone(), f.wrapper.address.clone(), f.exec.amount)
                         .into_val(&env),
                     sub_invokes: &[],
                 },
@@ -505,6 +537,7 @@ fn executor_error_reverts_transfer() {
     let f = setup(&env);
     let sender_before = f.token_balance(&f.sender);
     let referrer_before = f.token_balance(&f.referrer);
+    let xlm_before = f.xlm_balance(&f.sender);
 
     MockExecutorClient::new(&env, &f.executor).set_fail(&true);
 
@@ -524,6 +557,7 @@ fn executor_error_reverts_transfer() {
 
     assert_eq!(f.token_balance(&f.referrer), referrer_before);
     assert_eq!(f.token_balance(&f.sender), sender_before);
+    assert_eq!(f.xlm_balance(&f.sender), xlm_before);
     assert!(MockManagerClient::new(&env, &f.manager)
         .last_transfer()
         .is_none());

@@ -50,7 +50,7 @@ const AMOUNT = 10_000_000n;
 /** 1000 tenths of a basis point over a 100_000 denominator — 1% of `AMOUNT`. */
 const DBPS = 1000n;
 const REFERRER_FEE = 100_000n;
-/** Stroops of XLM the executor pulls from the sender for the relay. */
+/** Stroops of XLM the sender pays the executor, through the wrapper, for the relay. */
 const RELAY_COST = 5_000_000n;
 
 describe("ntt-with-executor", () => {

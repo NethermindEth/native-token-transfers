@@ -12,8 +12,9 @@ import type { Network } from "@wormhole-foundation/sdk-base";
  * and gains an entry per network as deployments ship.
  *
  * `Contracts` has an `executor` field, but the core's tables had no Stellar row
- * for it as of 2026-11, so each entry here pairs the wrapper with the executor
- * it was built with; a configured `contracts.executor` overrides it.
+ * for it as of 2026-11, so each entry here records the executor the wrapper was
+ * built with. The binding does not read it: the wrapper pays the executor
+ * itself.
  */
 export const STELLAR_ADDRESSES: Partial<
   Record<

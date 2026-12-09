@@ -8,7 +8,8 @@
 //! client-side. This contract orchestrates both under the sender's auth tree,
 //! mirroring the EVM `NttManagerWithExecutor` and Solana `example_ntt_with_executor`
 //! shims: it forwards the transfer to the manager and pays the relay provider so
-//! the transfer is auto-delivered on the destination chain.
+//! the transfer is auto-delivered on the destination chain. It passes the
+//! executor fee through its own balance, so it holds XLM only within a call.
 //!
 //! The executor is bound at construction (one per chain); the NTT manager is a
 //! per-call argument, so a single wrapper serves every manager on the chain.
@@ -22,9 +23,11 @@ pub mod executor;
 mod tests;
 
 use executor::ExecutorClient;
-use soroban_ntt_client::{NttManagerClient, TTL_EXTEND, TTL_THRESHOLD};
+use soroban_ntt_client::{native_token, NttManagerClient, TTL_EXTEND, TTL_THRESHOLD};
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, token, Address, Bytes, BytesN, Env,
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
+    contract, contracterror, contractimpl, contracttype, symbol_short, token, vec, Address, Bytes,
+    BytesN, Env, IntoVal,
 };
 
 /// Errors raised by the wrapper's own validation. Manager and executor failures
@@ -75,7 +78,7 @@ pub struct FeeArgs {
 pub struct ExecutorArgs {
     /// Address the executor pays for the delivery, bound to the signed quote.
     pub payee: Address,
-    /// XLM execution fee the executor pulls from the sender.
+    /// XLM execution fee the sender pays through the wrapper.
     pub amount: i128,
     /// Address that receives any relay refund on the destination chain.
     pub refund: Address,
@@ -96,6 +99,8 @@ pub struct NttWithExecutor;
 
 #[contractimpl]
 impl NttWithExecutor {
+    /// `executor` has to charge its fee in native XLM: the wrapper authorizes
+    /// the executor's pull from that contract only.
     pub fn __constructor(env: Env, executor: Address) {
         env.storage().instance().set(&DataKey::Executor, &executor);
     }
@@ -105,9 +110,11 @@ impl NttWithExecutor {
     ///
     /// All token movements — the optional referrer fee, the manager's lock/burn
     /// and transceiver fees, and the executor's XLM fee — share one auth tree
-    /// rooted at `sender`; the wrapper takes no custody. `should_queue` is
-    /// forced to `false`: a rate-limited transfer emits no message, so paying a
-    /// relayer for it would be premature and the whole call reverts instead.
+    /// rooted at `sender`. The sender pays the XLM fee to the wrapper, which
+    /// pays the executor as itself, so the tree never names the manager
+    /// sequence the executor request carries. `should_queue` is forced to
+    /// `false`: a rate-limited transfer emits no message, so paying a relayer
+    /// for it would be premature and the whole call reverts instead.
     ///
     /// The executor's `payee`, `signed_quote`, and `relay_instructions` are
     /// opaque values the executor binds against the off-chain quote; the wrapper
@@ -164,11 +171,27 @@ impl NttWithExecutor {
         // The source chain id is fixed at manager construction to fit u16.
         let request =
             encoding::ntt_request(&env, manager.get_chain_id() as u16, &ntt_manager, sequence);
+        let xlm = token::Client::new(&env, &native_token(&env));
+        let this = env.current_contract_address();
+        xlm.transfer(&sender, &this, &exec.amount);
+        // The executor makes this transfer a call below `request_execution`,
+        // where the wrapper's invoker auth does not reach.
+        env.authorize_as_current_contract(vec![
+            &env,
+            InvokerContractAuthEntry::Contract(SubContractInvocation {
+                context: ContractContext {
+                    contract: xlm.address.clone(),
+                    fn_name: symbol_short!("transfer"),
+                    args: (this.clone(), exec.payee.clone(), exec.amount).into_val(&env),
+                },
+                sub_invocations: vec![&env],
+            }),
+        ]);
         ExecutorClient::new(&env, &executor_address(&env)).request_execution(
             &destination.chain,
             &peer.address,
             &exec.refund,
-            &sender,
+            &this,
             &exec.payee,
             &exec.amount,
             &exec.signed_quote,

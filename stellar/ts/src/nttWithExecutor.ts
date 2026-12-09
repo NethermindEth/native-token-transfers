@@ -48,24 +48,23 @@ import {
  *
  * The wrapper exists because a Stellar transaction permits only one top-level
  * `InvokeHostFunction`, so a client cannot batch the manager transfer and
- * `request_execution` the way Sui's PTB or an EVM multicall can. Everything it
- * does runs under the single auth tree rooted at the sender, and it takes no
- * custody of its own.
+ * `request_execution` the way Sui's PTB or an EVM multicall can. Every move of
+ * the sender's funds runs under the single auth tree rooted at the sender; the
+ * executor's XLM fee passes through the wrapper, which pays the executor as
+ * itself.
  *
- * The wrapper binds the executor contract at construction, and this binding
- * names that executor too, to check the call the wrapper makes to it; the
- * manager is a per-call argument, which is why one wrapper serves every
- * manager on the chain.
+ * The wrapper binds the executor contract at construction; the manager is a
+ * per-call argument, which is why one wrapper serves every manager on the
+ * chain.
  */
 export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
   implements NttWithExecutor<N, C>
 {
   /**
-   * `wrapperAddress` and `contracts.executor` override
-   * {@link STELLAR_ADDRESSES}, which is how a localnet or a private deployment
-   * names its own wrapper and the executor it was built with — the table
-   * carries an entry only where a public deployment exists, and an invented
-   * address is worse than none.
+   * `wrapperAddress` overrides {@link STELLAR_ADDRESSES}, which is how a
+   * localnet or a private deployment names its own wrapper — the table carries
+   * an entry only where a public deployment exists, and an invented address is
+   * worse than none.
    */
   constructor(
     readonly network: N,
@@ -74,12 +73,8 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
     readonly contracts: Contracts & { ntt?: Ntt.Contracts },
     readonly wrapperAddress?: string
   ) {
-    for (const [field, address] of [
-      ["wrapperAddress", wrapperAddress],
-      ["contracts.executor", contracts.executor],
-    ] as const)
-      if (address !== undefined && !StrKey.isValidContract(address))
-        throw new Error(`${field} for ${chain} is not a contract id`);
+    if (wrapperAddress !== undefined && !StrKey.isValidContract(wrapperAddress))
+      throw new Error(`wrapperAddress for ${chain} is not a contract id`);
   }
 
   /**
@@ -117,9 +112,12 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
    * read slightly high.
    *
    * `sender` alone authorizes every token movement — the referrer fee, the
-   * manager's lock or burn and transceiver fees, and the executor's XLM fee —
-   * and also sources the transaction, so the envelope signature covers the
-   * whole auth tree and no auth entry needs a separate signature.
+   * manager's lock or burn and transceiver fees, and the executor's XLM fee,
+   * which it pays to the wrapper — and also sources the transaction, so the
+   * envelope signature covers the whole auth tree and no auth entry needs a
+   * separate signature. The wrapper, not the sender, pays the executor: a
+   * request the sender signed would name the manager sequence, which a
+   * transfer landing between simulation and submission makes stale.
    *
    * `wrapNative` has nothing to do here: XLM is already a SEP-41 contract on
    * Stellar, so the native token needs no wrapper. The contract also does not
@@ -160,7 +158,6 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
     // Everything that can be settled without the network is settled first, so
     // an unusable call fails on what is wrong with it rather than on an RPC.
     const wrapper = this.wrapper();
-    const executor = this.executor();
     const from = ntt.source(sender, "the sender");
     const recipient = recipientArg(destination);
     const payee = await this.payee(quote.payeeAddress);
@@ -192,13 +189,12 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
       "NttWithExecutor.transfer",
       "NttWithExecutor",
       // Below the wrapper, the sender authorizes the referrer fee, one manager
-      // transfer, and `request_execution` on the executor resolved above,
-      // whose only calls pay the payee in XLM. The manager transfer has to carry
-      // this call's sender, destination and `should_queue` of false, and with
-      // the referrer fee it has to add up to `amount`; its own moves then go to
-      // `transferPolicy`. The referrer fee is bounded by the quote's `dbps` of
-      // `amount`, which the wrapper rounds down, and the executor's XLM by the
-      // quoted cost.
+      // transfer, and the executor's XLM fee paid to the wrapper. The manager
+      // transfer has to carry this call's sender, destination and
+      // `should_queue` of false, and with the referrer fee it has to add up to
+      // `amount`; its own moves then go to `transferPolicy`. The referrer fee
+      // is bounded by the quote's `dbps` of `amount`, which the wrapper rounds
+      // down, and the executor's XLM by the quoted cost.
       async (children) => {
         const native = nativeSacId(this.network);
         let transfer: AuthorizedCall | undefined;
@@ -212,12 +208,8 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
             if (transfer !== undefined)
               throw new Error("The auth tree holds a second manager transfer");
             transfer = call;
-          } else if (
-            call.contract === executor &&
-            call.method === "request_execution"
-          ) {
-            for (const fee of call.children)
-              relayFee += moved(fee, native, from, payee);
+          } else if (call.contract === native && call.args[1] === wrapper) {
+            relayFee += moved(call, native, from, wrapper);
           } else {
             referrerFee += moved(
               call,
@@ -328,20 +320,6 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
     if (address === undefined)
       throw new Error(
         `No ntt-with-executor deployment for ${this.chain} on ${this.network}`
-      );
-    return address;
-  }
-
-  /**
-   * Returns the executor the wrapper was built with: the one contract whose
-   * `request_execution` a transfer authorizes.
-   */
-  private executor(): string {
-    const address =
-      this.contracts.executor ?? STELLAR_ADDRESSES[this.network]?.executor;
-    if (address === undefined)
-      throw new Error(
-        `No executor configured for ${this.chain} on ${this.network}`
       );
     return address;
   }
