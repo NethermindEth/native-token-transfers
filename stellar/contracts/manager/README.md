@@ -238,7 +238,7 @@ The `NttManagerError` enum lives in [`soroban-ntt-client`](../soroban-ntt-client
 
 | Range  | Category                                                                                 |
 | ------ | ---------------------------------------------------------------------------------------- |
-| 1–8    | Message encoding, decimals, chain-id, amount overflow                                    |
+| 1–9    | Message encoding and length, decimals, chain-id, amount overflow                         |
 | 13     | `NotAdminOrPauser`                                                                       |
 | 20, 30 | Uninitialized rate limit or state                                                        |
 | 40–49  | Transceiver registry, threshold, transceiver-call failures                               |

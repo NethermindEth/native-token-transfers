@@ -67,8 +67,9 @@ impl NativeTokenTransfer {
 
     /// Deserializes from the cross-chain wire format using `BytesReader`.
     ///
-    /// Returns `MessageTooShort` if the input is truncated, or `InvalidPrefix`
-    /// if the magic bytes don't match.
+    /// Returns `MessageTooShort` if the input is truncated, `InvalidPrefix`
+    /// if the magic bytes don't match, or `InvalidMessageLength` if bytes
+    /// remain after the transfer.
     pub fn from_bytes(_env: &Env, bytes: &Bytes) -> Result<Self, NttManagerError> {
         if bytes.len() < Self::MIN_SIZE {
             return Err(NttManagerError::MessageTooShort);
@@ -94,6 +95,10 @@ impl NativeTokenTransfer {
         } else {
             None
         };
+
+        if reader.remaining() != 0 {
+            return Err(NttManagerError::InvalidMessageLength);
+        }
 
         Ok(Self {
             amount,
@@ -149,7 +154,8 @@ impl NttManagerMessage {
 
     /// Deserializes from the cross-chain wire format.
     ///
-    /// Returns `MessageTooShort` if the input is truncated, or propagates
+    /// Returns `MessageTooShort` if the input is truncated,
+    /// `InvalidMessageLength` if bytes remain after the payload, or propagates
     /// errors from [`NativeTokenTransfer::from_bytes`].
     pub fn from_bytes(env: &Env, bytes: &Bytes) -> Result<Self, NttManagerError> {
         if bytes.len() < Self::MIN_SIZE {
@@ -163,6 +169,10 @@ impl NttManagerMessage {
         let payload_len = reader.read_u16_be()? as u32;
         let payload_bytes = reader.read_bytes(payload_len)?;
         let payload = NativeTokenTransfer::from_bytes(env, &payload_bytes)?;
+
+        if reader.remaining() != 0 {
+            return Err(NttManagerError::InvalidMessageLength);
+        }
 
         Ok(Self {
             id,
@@ -189,28 +199,60 @@ impl NttManagerMessage {
 mod tests {
     use super::*;
 
+    fn message(env: &Env, additional_payload: Bytes) -> NttManagerMessage {
+        NttManagerMessage {
+            id: BytesN::from_array(env, &[1; 32]),
+            sender: BytesN::from_array(env, &[2; 32]),
+            payload: NativeTokenTransfer {
+                amount: TrimmedAmount::new(1, 8).unwrap(),
+                source_token: BytesN::from_array(env, &[3; 32]),
+                to: BytesN::from_array(env, &[4; 32]),
+                to_chain: 1,
+                additional_payload: Some(additional_payload),
+            },
+        }
+    }
+
     // The transfer encodes to 81 bytes plus the additional payload, so 65_454
     // additional bytes is the most the `u16` length can frame.
     #[test]
     fn ntt_manager_message_rejects_oversized_payload() {
         let env = Env::default();
-        let message = |additional_payload| NttManagerMessage {
-            id: BytesN::from_array(&env, &[1; 32]),
-            sender: BytesN::from_array(&env, &[2; 32]),
-            payload: NativeTokenTransfer {
-                amount: TrimmedAmount::new(1, 8).unwrap(),
-                source_token: BytesN::from_array(&env, &[3; 32]),
-                to: BytesN::from_array(&env, &[4; 32]),
-                to_chain: 1,
-                additional_payload: Some(additional_payload),
-            },
-        };
         let payload = Bytes::from_slice(&env, &[0; 65_455]);
 
-        assert!(message(payload.slice(1..)).to_bytes(&env).is_ok());
+        assert!(message(&env, payload.slice(1..)).to_bytes(&env).is_ok());
         assert_eq!(
-            message(payload).to_bytes(&env).err(),
+            message(&env, payload).to_bytes(&env).err(),
             Some(NttManagerError::PayloadTooLong)
+        );
+    }
+
+    // Without a payload a trailing byte is read as a truncated length, so the
+    // transfer carries one to reach the end-of-message check.
+    #[test]
+    fn native_token_transfer_rejects_trailing_bytes() {
+        let env = Env::default();
+        let mut bytes = message(&env, Bytes::from_array(&env, &[5]))
+            .payload
+            .to_bytes(&env)
+            .unwrap();
+        bytes.push_back(0xff);
+
+        assert_eq!(
+            NativeTokenTransfer::from_bytes(&env, &bytes).err(),
+            Some(NttManagerError::InvalidMessageLength)
+        );
+    }
+
+    #[test]
+    fn ntt_manager_message_rejects_trailing_bytes() {
+        let env = Env::default();
+        let mut bytes = message(&env, Bytes::new(&env)).to_bytes(&env).unwrap();
+        bytes.push_back(0xff);
+
+        assert_eq!(
+            NttManagerMessage::from_bytes(&env, &bytes).err(),
+            Some(NttManagerError::InvalidMessageLength)
         );
     }
 }

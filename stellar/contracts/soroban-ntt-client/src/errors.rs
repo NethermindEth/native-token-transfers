@@ -10,7 +10,7 @@ use wormhole_soroban_client::WormholeError;
 ///
 /// Variants are grouped by numeric range so clients can classify failures
 /// without string matching:
-/// - `1..=8`: message encoding, decoding, amount normalization, and chain-id validation
+/// - `1..=9`: message encoding, decoding, amount normalization, and chain-id validation
 /// - `13`: pauser dispatch
 /// - `20`, `30`: uninitialized storage or components
 /// - `40..=49`: transceiver registry, threshold management, and transceiver-call failures
@@ -41,6 +41,8 @@ pub enum NttManagerError {
     AmountOverflow = 7,
     /// Manager's own chain ID cannot be zero.
     InvalidChainIdZero = 8,
+    /// Bytes remain after a decoded NTT message.
+    InvalidMessageLength = 9,
     /// Caller is neither the contract owner nor the designated pauser.
     NotAdminOrPauser = 13,
     /// Rate-limit duration cannot be zero.
@@ -115,7 +117,7 @@ pub enum NttManagerError {
 /// - `1`: required state not initialized
 /// - `10..=15`: peer registration and chain ID validation
 /// - `20..=23`: Wormhole core interactions and manager queries
-/// - `30..=36`: NTT message decoding and attestation dispatch
+/// - `30..=37`: NTT message decoding and attestation dispatch
 ///
 /// Owner auth failures surface as OZ `OwnableError` (2100..=2102) and
 /// `RoleTransferError` (2200..=2203).
@@ -160,6 +162,8 @@ pub enum TransceiverError {
     UnexpectedEmitter = 35,
     /// The downstream manager rejected the forwarded attestation.
     ManagerRejectedMessage = 36,
+    /// Bytes remain after a decoded transceiver message.
+    InvalidMessageLength = 37,
 }
 
 // Maps `BytesReader` truncation errors so message decoders can `?`-propagate.

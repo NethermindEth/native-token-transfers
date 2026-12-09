@@ -50,7 +50,7 @@ flowchart TB
   end
 ```
 
-All multi-byte integers are big-endian. Decoders use `wormhole_soroban_client::BytesReader`; a truncated read returns `MessageTooShort`. The prefixes match the canonical NTT values used by the EVM, Solana, and Sui implementations, which is what lets a Stellar transfer land on any of them and back.
+All multi-byte integers are big-endian. Decoders use `wormhole_soroban_client::BytesReader`; a truncated read returns `MessageTooShort`, and bytes left after the message return `InvalidMessageLength`. The prefixes match the canonical NTT values used by the EVM, Solana, and Sui implementations, which is what lets a Stellar transfer land on any of them and back.
 
 ### TrimmedAmount (9 bytes)
 
@@ -156,7 +156,7 @@ Two `#[repr(u32)]` `#[contracterror]` enums in [`errors.rs`](src/errors.rs). The
 
 | Range  | Category                                                                                                   |
 | ------ | ---------------------------------------------------------------------------------------------------------- |
-| 1–8    | Message encoding, decimals, chain-id, amount overflow                                                      |
+| 1–9    | Message encoding and length, decimals, chain-id, amount overflow                                           |
 | 13     | `NotAdminOrPauser`                                                                                         |
 | 20, 30 | Uninitialized rate limit or state                                                                          |
 | 40–49  | Transceiver registry, threshold, transceiver-call failures                                                 |
@@ -171,7 +171,7 @@ Two `#[repr(u32)]` `#[contracterror]` enums in [`errors.rs`](src/errors.rs). The
 | 1     | `NotInitialized`                                                                              |
 | 10–15 | Peer registration and chain-id validation (`PeerAlreadySet = 12` marks one-shot registration) |
 | 20–23 | Wormhole core interactions and manager queries                                                |
-| 30–36 | Message decoding and attestation dispatch                                                     |
+| 30–37 | Message decoding and attestation dispatch                                                     |
 
 Owner and pause failures do not appear in these enums. They surface from the OpenZeppelin Stellar libraries as `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000).
 
@@ -190,6 +190,6 @@ Event structs live here so any observer (indexers, the Global Accountant, the in
 
 ## Notes for auditors
 
-- **All decoder failures collapse to `MessageTooShort`:** the `From<WormholeError>` bridge maps every `BytesReader` error to one variant, so a bad internal length prefix that over-reads is indistinguishable from a truncated buffer.
+- **All read failures collapse to `MessageTooShort`:** the `From<WormholeError>` bridge maps every `BytesReader` error to one variant, so a bad internal length prefix that over-reads is indistinguishable from a truncated buffer.
 - **Chain ids are `u32` in structs but `u16` on the wire:** `validate_chain_id` narrows and rejects anything above `u16::MAX` with `ChainIdTooLarge`. Chain ids throughout are Wormhole chain ids (Stellar is 61), not native chain ids.
 - **The attested bitmap is a `u64`:** this is why `MAX_TRANSCEIVERS` is 64. A transceiver's permanent index is its bit position.

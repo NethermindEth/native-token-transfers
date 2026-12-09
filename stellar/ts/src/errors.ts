@@ -26,6 +26,7 @@ const NTT_MANAGER_ERRORS: Record<number, string> = {
   6: "DecimalMismatch",
   7: "AmountOverflow",
   8: "InvalidChainIdZero",
+  9: "InvalidMessageLength",
   13: "NotAdminOrPauser",
   20: "RateLimitNotInitialized",
   30: "NotInitialized",
@@ -79,6 +80,7 @@ const TRANSCEIVER_ERRORS: Record<number, string> = {
   34: "ReplayDetected",
   35: "UnexpectedEmitter",
   36: "ManagerRejectedMessage",
+  37: "InvalidMessageLength",
 };
 
 /**
