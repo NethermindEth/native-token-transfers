@@ -202,7 +202,11 @@ async function simulate(
 async function submit(
   tx: StellarUnsignedTransaction<typeof NETWORK, typeof CHAIN>
 ): Promise<unknown> {
-  const signer = await getStellarSigner(rpc, admin.secret());
+  // Uploading the manager wasm costs about 5.2 XLM, above the signer's 5 XLM
+  // default cap, which stays the right default for a user's signer.
+  const signer = await getStellarSigner(rpc, admin.secret(), {
+    maxFee: 1_000_000_000n,
+  });
   const [hash] = await signer.signAndSend([tx]);
   if (hash === undefined) throw new Error(`${tx.description} returned no hash`);
   const result = await rpc.getTransaction(hash);
