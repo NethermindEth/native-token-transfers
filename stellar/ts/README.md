@@ -2,6 +2,14 @@
 
 `@wormhole-foundation/sdk-stellar-ntt` binds the Soroban NTT manager, the Wormhole transceiver, and the `ntt-with-executor` wrapper for the Wormhole TypeScript SDK. For the contracts themselves, see the [Stellar NTT README](../README.md).
 
+## Installation
+
+```bash
+npm install @wormhole-foundation/sdk-stellar-ntt @stellar/stellar-sdk
+```
+
+`@stellar/stellar-sdk` is a peer dependency, as it is for `@wormhole-foundation/sdk-stellar`, so the app installs the one copy that the binding and the platform share. The binding builds transactions that the platform's RPC client checks with `instanceof`, which fails across two copies.
+
 ## Transaction checks
 
 Every write builds a transaction, simulates it, and yields it for the signer to sign and submit. The signer signs only the envelope, and that one signature authorizes every source-account entry in the auth tree the simulation recorded. `StellarNtt.prepare` builds every write in this package, so it checks the auth tree and the fee before it returns a transaction.

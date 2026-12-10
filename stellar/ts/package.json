@@ -42,7 +42,6 @@
     "test:localnet": "NODE_OPTIONS=--experimental-vm-modules jest --config ./jest.localnet.config.ts"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^14.0.0",
     "@wormhole-foundation/sdk-definitions-ntt": "1.0.0"
   },
   "type": "module",
@@ -59,12 +58,14 @@
     }
   },
   "peerDependencies": {
+    "@stellar/stellar-sdk": "^14.3.1",
     "@wormhole-foundation/sdk-base": "^4.7.0",
     "@wormhole-foundation/sdk-definitions": "^4.7.0",
     "@wormhole-foundation/sdk-stellar": "^4.7.0",
     "@wormhole-foundation/sdk-stellar-core": "^4.7.0"
   },
   "devDependencies": {
+    "@stellar/stellar-sdk": "^14.3.1",
     "@wormhole-foundation/sdk-stellar": "file:../../../wormhole-sdk-ts/platforms/stellar",
     "@wormhole-foundation/sdk-stellar-core": "file:../../../wormhole-sdk-ts/platforms/stellar/protocols/core"
   }
