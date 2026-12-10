@@ -13,6 +13,7 @@ on:
       - "stellar/**"
       - "package.json"
       - "package-lock.json"
+      - ".npmrc"
       - "tsconfig*.json"
       - ".github/workflows/sdk.yml"
   push:
@@ -26,6 +27,7 @@ on:
       - "stellar/**"
       - "package.json"
       - "package-lock.json"
+      - ".npmrc"
       - "tsconfig*.json"
       - ".github/workflows/sdk.yml"
 
@@ -48,8 +50,10 @@ jobs:
       # The Stellar packages are consumed through `file:` paths pointing at a
       # sibling checkout, so the runner needs that checkout before `npm ci` can
       # resolve them. actions/checkout cannot write above the workspace, hence
-      # the move. Delete this step and the `file:` specifiers once
-      # @wormhole-foundation/sdk-stellar and -stellar-core are published.
+      # the move. prettier.yml checks out the same ref; move both together.
+      # Delete this step, its copy in prettier.yml, `.npmrc` and the `file:`
+      # specifiers once @wormhole-foundation/sdk-stellar and -stellar-core are
+      # published.
       - name: Check out the Stellar SDK packages
         uses: actions/checkout@v5
         with:
