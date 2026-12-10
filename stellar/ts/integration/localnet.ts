@@ -31,6 +31,7 @@ import {
 } from "@stellar/stellar-sdk";
 import type { Transaction } from "@stellar/stellar-sdk";
 import type { Chain } from "@wormhole-foundation/sdk-base";
+import { applyChainsConfigConfigOverrides } from "@wormhole-foundation/sdk-connect";
 import {
   UniversalAddress,
   createVAA,
@@ -61,6 +62,18 @@ const STELLAR_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const env = loadEnv();
 
 export const rpc = new SorobanRpc.Server(env.rpcUrl, { allowHttp: true });
+
+/**
+ * A client from the platform's `getRpc`, on the same RPC as {@link rpc}. It
+ * loads stellar-sdk through the platform package, so a binding built on it
+ * fails if the install holds a second copy.
+ */
+export const platformRpc = new StellarPlatform(
+  NETWORK,
+  applyChainsConfigConfigOverrides(NETWORK, StellarPlatform._platform, {
+    [CHAIN]: { rpc: env.rpcUrl },
+  })
+).getRpc(CHAIN);
 
 /**
  * The account every transaction in a test file is sourced from. Regenerated per
