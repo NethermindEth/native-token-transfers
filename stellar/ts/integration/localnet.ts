@@ -460,7 +460,10 @@ export async function findEvent(
   contractId: string,
   name: string
 ): Promise<Record<string, unknown>> {
-  const startLedger = Math.max(1, (await rpc.getLatestLedger()).sequence - 200);
+  // The RPC rejects a start below the oldest ledger it holds, which a young
+  // localnet's `latest - 200` is.
+  const { latestLedger, oldestLedger } = await rpc.getHealth();
+  const startLedger = Math.max(oldestLedger, latestLedger - 200);
   const deadline = Date.now() + EVENT_TIMEOUT_MS;
   do {
     const { events } = await rpc.getEvents({
