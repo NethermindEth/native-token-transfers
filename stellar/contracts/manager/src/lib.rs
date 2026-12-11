@@ -19,9 +19,10 @@ use outbound::{
 use peers::{set_inbound_limit as set_inbound_limit_internal, set_peer as set_peer_internal};
 use rate_limit::{trim_limit, untrim_limit};
 use soroban_ntt_client::{
-    validate_chain_id, AttestationInfo, InboundQueuedTransfer, NttManagerError,
-    NttManagerInterface, NttManagerPeer, OutboundQueuedTransfer, RateLimitParams,
-    RateLimiterInterface, TransceiverClient, TransceiverFee, TrimmedAmount,
+    emit_outbound_transfer_limit_updated, validate_chain_id, AttestationInfo,
+    InboundQueuedTransfer, NttManagerError, NttManagerInterface, NttManagerPeer,
+    OutboundQueuedTransfer, RateLimitParams, RateLimiterInterface, TransceiverClient,
+    TransceiverFee, TrimmedAmount,
 };
 use soroban_sdk::{
     contract, contractimpl, panic_with_error, token, Address, Bytes, BytesN, Env, Vec,
@@ -101,6 +102,9 @@ impl ManagerContract {
         storage.set_enabled_bitmap(0);
         storage.set_rate_limit_duration(rate_limit_duration);
         storage.set_outbound_rate_limit(&RateLimitParams::new(outbound_limit, &env));
+        let outbound_limit = untrim_limit(outbound_limit, decimals)
+            .unwrap_or_else(|err| panic_with_error!(&env, err));
+        emit_outbound_transfer_limit_updated(&env, 0, outbound_limit);
     }
 
     /// Transfers the pauser capability to a new address.
@@ -415,11 +419,18 @@ impl NttManagerInterface for ManagerContract {
 
     #[only_owner]
     fn set_outbound_limit(env: Env, limit: i128) -> Result<(), NttManagerError> {
-        let limit = trim_limit(limit, get_token_decimals(&env)?)?;
+        let decimals = get_token_decimals(&env)?;
+        let limit = trim_limit(limit, decimals)?;
         let storage = InstanceStorage::new(&env);
         let mut rate_limit_params = storage.outbound_rate_limit();
+        let old_limit = rate_limit_params.limit;
         rate_limit_params.set_limit(limit, &env, storage.rate_limit_duration());
         storage.set_outbound_rate_limit(&rate_limit_params);
+        emit_outbound_transfer_limit_updated(
+            &env,
+            untrim_limit(old_limit, decimals)?,
+            untrim_limit(limit, decimals)?,
+        );
         Ok(())
     }
 

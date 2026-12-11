@@ -4,11 +4,14 @@
 //! by their Wormhole chain ID and store the remote manager's address, token
 //! decimals, and an independent inbound rate limit.
 
-use soroban_ntt_client::{emit_peer_updated, is_zero_bytes32, NttManagerError, RateLimitParams};
+use soroban_ntt_client::{
+    emit_inbound_transfer_limit_updated, emit_peer_updated, is_zero_bytes32, NttManagerError,
+    RateLimitParams,
+};
 use soroban_sdk::{BytesN, Env};
 
 use crate::{
-    rate_limit::{trim_limit, RateLimitResult},
+    rate_limit::{trim_limit, untrim_limit, RateLimitResult},
     state::NttManagerPeer,
     storage::{InstanceStorage, PeerEntry},
     token_ops::get_token_decimals,
@@ -60,23 +63,26 @@ pub fn set_peer(
         return Err(NttManagerError::InvalidPeerDecimals);
     }
 
-    let inbound_limit = trim_limit(inbound_limit, get_token_decimals(env)?)?;
+    let our_decimals = get_token_decimals(env)?;
+    let inbound_limit = trim_limit(inbound_limit, our_decimals)?;
     let entry = PeerEntry::new(env, chain_id);
     let duration = storage.rate_limit_duration();
 
-    let (old_address, old_decimals, peer) = match entry.get() {
+    let (old_address, old_decimals, old_limit, peer) = match entry.get() {
         Some(mut existing) => {
             let old_address = existing.address.clone();
             let old_decimals = existing.token_decimals;
+            let old_limit = existing.inbound_rate_limit.limit;
             existing.address = address.clone();
             existing.token_decimals = token_decimals;
             existing
                 .inbound_rate_limit
                 .set_limit(inbound_limit, env, duration);
-            (old_address, old_decimals, existing)
+            (old_address, old_decimals, old_limit, existing)
         }
         None => (
             BytesN::from_array(env, &[0u8; 32]),
+            0,
             0,
             NttManagerPeer {
                 address: address.clone(),
@@ -87,6 +93,12 @@ pub fn set_peer(
     };
 
     entry.set(&peer);
+    emit_inbound_transfer_limit_updated(
+        env,
+        chain_id,
+        untrim_limit(old_limit, our_decimals)?,
+        untrim_limit(inbound_limit, our_decimals)?,
+    );
     emit_peer_updated(env, chain_id, &old_address, old_decimals, &address, token_decimals);
     Ok(())
 }
@@ -101,10 +113,18 @@ pub fn set_peer(
 pub fn set_inbound_limit(env: &Env, chain_id: u32, limit: i128) -> Result<(), NttManagerError> {
     let entry = PeerEntry::new(env, chain_id);
     let mut peer = entry.get_or_err()?;
-    let limit = trim_limit(limit, get_token_decimals(env)?)?;
+    let decimals = get_token_decimals(env)?;
+    let limit = trim_limit(limit, decimals)?;
+    let old_limit = peer.inbound_rate_limit.limit;
     let duration = InstanceStorage::new(env).rate_limit_duration();
     peer.inbound_rate_limit.set_limit(limit, env, duration);
     entry.set(&peer);
+    emit_inbound_transfer_limit_updated(
+        env,
+        chain_id,
+        untrim_limit(old_limit, decimals)?,
+        untrim_limit(limit, decimals)?,
+    );
     Ok(())
 }
 
