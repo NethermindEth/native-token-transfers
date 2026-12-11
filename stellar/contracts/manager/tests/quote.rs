@@ -56,9 +56,9 @@ fn quote_transfer_trims_and_reports_dust() {
     let (_, _, client) = setup_manager(&env, Mode::Locking, 1, 1000, 3600);
 
     let peer = BytesN::from_array(&env, &[1u8; 32]);
-    client.set_peer(&2, &peer, &6, &u64::MAX);
-    client.set_peer(&3, &peer, &7, &u64::MAX);
-    client.set_peer(&4, &peer, &9, &u64::MAX);
+    client.set_peer(&2, &peer, &6, &u64::MAX.into());
+    client.set_peer(&3, &peer, &7, &u64::MAX.into());
+    client.set_peer(&4, &peer, &9, &u64::MAX.into());
 
     // Local token has 7 decimals (SAC default).
     assert_eq!(client.quote_transfer(&1005, &2), (100, 5)); // trim 7->6, dust 5

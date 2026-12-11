@@ -24,7 +24,7 @@ const SRC_CHAIN: u32 = 6;
 fn transceiver_registry_lifecycle() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
 
     let first = add_transceiver(&env, &client, 0, false);
     assert_eq!(
@@ -78,7 +78,7 @@ fn transceiver_registry_lifecycle() {
 fn cannot_disable_last_transceiver() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let only = add_transceiver(&env, &client, 0, false);
 
     assert_eq!(
@@ -93,7 +93,7 @@ fn cannot_disable_last_transceiver() {
 fn max_transceivers_reached() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
 
     for _ in 0..64 {
         add_transceiver(&env, &client, 0, false);
@@ -112,7 +112,7 @@ fn max_transceivers_reached() {
 fn threshold_transitions() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     add_transceiver(&env, &client, 0, false);
     add_transceiver(&env, &client, 0, false);
 
@@ -146,7 +146,7 @@ fn threshold_transitions() {
 fn validate_invariants_holds_for_healthy_registry() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     add_transceiver(&env, &client, 0, false);
     add_transceiver(&env, &client, 0, false);
     client.set_threshold(&2);
@@ -161,13 +161,13 @@ fn validate_invariants_holds_for_healthy_registry() {
 fn disabling_transceiver_drops_its_vote() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let first = add_transceiver(&env, &client, 0, false);
     add_transceiver(&env, &client, 0, false);
     client.set_threshold(&2);
 
     let source_manager = BytesN::from_array(&env, &[0x11; 32]);
-    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX);
+    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX.into());
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
     let (payload, digest) = ntt_message(&env, 100, 7, &recipient, OUR_CHAIN, SRC_CHAIN);
 

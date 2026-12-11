@@ -34,10 +34,10 @@ const OTHER_CHAIN: u32 = 9;
 /// Locking manager (SAC) with one enabled transceiver (threshold 1) and a peer
 /// registered for SRC_CHAIN. For error-path tests that never release tokens.
 fn locking_inbound<'a>(env: &Env) -> (ManagerContractClient<'a>, Address, BytesN<32>) {
-    let (_, _, client) = setup_manager(env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let transceiver = add_transceiver(env, &client, 0, false);
     let source_manager = BytesN::from_array(env, &[0x11; 32]);
-    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX);
+    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX.into());
     (client, transceiver, source_manager)
 }
 
@@ -46,10 +46,11 @@ fn locking_inbound<'a>(env: &Env) -> (ManagerContractClient<'a>, Address, BytesN
 /// Returns client, token, transceiver, and source-manager bytes.
 fn burning_inbound<'a>(
     env: &Env,
-    inbound_limit: u64,
+    inbound_limit: i128,
 ) -> (ManagerContractClient<'a>, Address, Address, BytesN<32>) {
     let token = env.register(MockToken, (7u32,));
-    let (_, client) = setup_manager_with_token(env, Mode::Burning, OUR_CHAIN, u64::MAX, 3600, &token);
+    let (_, client) =
+        setup_manager_with_token(env, Mode::Burning, OUR_CHAIN, u64::MAX.into(), 3600, &token);
     let transceiver = add_transceiver(env, &client, 0, false);
     let source_manager = BytesN::from_array(env, &[0x11; 32]);
     client.set_peer(&SRC_CHAIN, &source_manager, &7, &inbound_limit);
@@ -180,7 +181,7 @@ fn attestation_received_rejects_double_vote() {
 fn attestation_received_executes_at_quorum() {
     let env = Env::default();
     env.mock_all_auths();
-    let (client, token, first, source_manager) = burning_inbound(&env, u64::MAX);
+    let (client, token, first, source_manager) = burning_inbound(&env, u64::MAX.into());
     let second = add_transceiver(&env, &client, 0, false);
     client.set_threshold(&2);
 
@@ -221,7 +222,7 @@ fn attestation_received_executes_at_quorum() {
 fn attestation_received_digests_empty_payload_as_none() {
     let env = Env::default();
     env.mock_all_auths();
-    let (client, _, transceiver, source_manager) = burning_inbound(&env, u64::MAX);
+    let (client, _, transceiver, source_manager) = burning_inbound(&env, u64::MAX.into());
 
     let recipient_hash = record_recipient(&env, &client, &Address::generate(&env));
     let (payload, digest) = ntt_message(&env, 100, 7, &recipient_hash, OUR_CHAIN, SRC_CHAIN);
@@ -242,10 +243,17 @@ fn attestation_releases_via_unlock_in_locking_mode() {
     let env = Env::default();
     env.mock_all_auths();
     let token = env.register(MockToken, (7u32,));
-    let (_, client) = setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    let (_, client) = setup_manager_with_token(
+        &env,
+        Mode::Locking,
+        OUR_CHAIN,
+        u64::MAX.into(),
+        3600,
+        &token,
+    );
     let transceiver = add_transceiver(&env, &client, 0, false); // threshold 1
     let source_manager = BytesN::from_array(&env, &[0x11; 32]);
-    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX);
+    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX.into());
     // The manager must hold tokens to unlock, as if locked by a prior outbound.
     MockTokenClient::new(&env, &token).mint(&client.address, &1000);
 
@@ -310,10 +318,10 @@ fn attestation_received_queues_when_rate_limited() {
 fn attestation_received_blocked_when_paused() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let transceiver = add_transceiver(&env, &client, 0, false);
     let source_manager = BytesN::from_array(&env, &[0x11; 32]);
-    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX);
+    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX.into());
     client.pause(&owner);
 
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
@@ -392,7 +400,7 @@ fn complete_inbound_transfer_lifecycle() {
 fn attestation_on_executed_digest_is_idempotent() {
     let env = Env::default();
     env.mock_all_auths();
-    let (client, token, first, source_manager) = burning_inbound(&env, u64::MAX);
+    let (client, token, first, source_manager) = burning_inbound(&env, u64::MAX.into());
     let second = add_transceiver(&env, &client, 0, false); // threshold stays 1
 
     let recipient = Address::generate(&env);
@@ -431,9 +439,9 @@ fn attestation_on_executed_digest_is_idempotent() {
 fn execute_msg_rejects_unapproved_message() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let source_manager = BytesN::from_array(&env, &[0x11; 32]);
-    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX);
+    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX.into());
 
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
     let (payload, _) = ntt_message(&env, 100, 7, &recipient, OUR_CHAIN, SRC_CHAIN);
@@ -450,7 +458,8 @@ fn execute_msg_rejects_unapproved_message() {
 fn execute_msg_on_executed_digest_is_idempotent() {
     let env = Env::default();
     env.mock_all_auths();
-    let (client, token, transceiver, source_manager) = burning_inbound(&env, u64::MAX); // threshold 1
+    // threshold 1
+    let (client, token, transceiver, source_manager) = burning_inbound(&env, u64::MAX.into());
 
     let recipient = Address::generate(&env);
     let recipient_hash = record_recipient(&env, &client, &recipient);
@@ -480,7 +489,8 @@ fn execute_msg_on_executed_digest_is_idempotent() {
 fn redeem_unregistered_recipient_is_retryable() {
     let env = Env::default();
     env.mock_all_auths();
-    let (client, token, transceiver, source_manager) = burning_inbound(&env, u64::MAX); // threshold 1
+    // threshold 1
+    let (client, token, transceiver, source_manager) = burning_inbound(&env, u64::MAX.into());
 
     let recipient = Address::generate(&env);
     let recipient_hash = hash_address(&env, &recipient); // intentionally not recorded
@@ -518,7 +528,7 @@ fn redeem_with_failing_core_reports_call_failed() {
             &token,
             &Mode::Burning,
             &OUR_CHAIN,
-            &u64::MAX,
+            &i128::from(u64::MAX),
             &3600u64,
             &faulty_core,
         ),
@@ -526,7 +536,7 @@ fn redeem_with_failing_core_reports_call_failed() {
     let client = ManagerContractClient::new(&env, &manager);
     let transceiver = add_transceiver(&env, &client, 0, false);
     let source_manager = BytesN::from_array(&env, &[0x11; 32]);
-    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX);
+    client.set_peer(&SRC_CHAIN, &source_manager, &7, &u64::MAX.into());
 
     let recipient = Address::generate(&env);
     let recipient_hash = hash_address(&env, &recipient);

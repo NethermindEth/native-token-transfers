@@ -17,6 +17,7 @@ use outbound::{
     cancel_outbound_queued_transfer, complete_outbound_queued_transfer, transfer_internal,
 };
 use peers::{set_inbound_limit as set_inbound_limit_internal, set_peer as set_peer_internal};
+use rate_limit::{trim_limit, untrim_limit};
 use soroban_ntt_client::{
     validate_chain_id, AttestationInfo, InboundQueuedTransfer, NttManagerError,
     NttManagerInterface, NttManagerPeer, OutboundQueuedTransfer, RateLimitParams,
@@ -59,7 +60,8 @@ impl ManagerContract {
     /// - Initial sequence number and counters
     ///
     /// The token's decimals are queried so that an address that is not a token,
-    /// or a token with more than 255 decimals, fails the deploy.
+    /// or a token with more than 255 decimals, fails the deploy, and to trim
+    /// `outbound_limit`, which is in token units.
     #[allow(clippy::too_many_arguments)]
     pub fn __constructor(
         env: Env,
@@ -67,13 +69,12 @@ impl ManagerContract {
         token: Address,
         mode: Mode,
         chain_id: u32,
-        outbound_limit: u64,
+        outbound_limit: i128,
         rate_limit_duration: u64,
         wormhole_core: Address,
     ) {
-        if let Err(err) = query_token_decimals(&env, &token) {
-            panic_with_error!(&env, err);
-        }
+        let decimals =
+            query_token_decimals(&env, &token).unwrap_or_else(|err| panic_with_error!(&env, err));
         let storage = InstanceStorage::new(&env);
 
         if chain_id == 0 {
@@ -85,6 +86,8 @@ impl ManagerContract {
         if rate_limit_duration == 0 {
             panic_with_error!(&env, NttManagerError::RateLimitNotInitialized);
         }
+        let outbound_limit =
+            trim_limit(outbound_limit, decimals).unwrap_or_else(|err| panic_with_error!(&env, err));
 
         ownable::set_owner(&env, &owner);
         storage.set_token(&token);
@@ -404,14 +407,15 @@ impl NttManagerInterface for ManagerContract {
         chain_id: u32,
         peer_address: BytesN<32>,
         token_decimals: u32,
-        inbound_limit: u64,
+        inbound_limit: i128,
     ) -> Result<(), NttManagerError> {
         validate_chain_id(chain_id).ok_or(NttManagerError::ChainIdTooLarge)?;
         set_peer_internal(&env, chain_id, peer_address, token_decimals, inbound_limit)
     }
 
     #[only_owner]
-    fn set_outbound_limit(env: Env, limit: u64) -> Result<(), NttManagerError> {
+    fn set_outbound_limit(env: Env, limit: i128) -> Result<(), NttManagerError> {
+        let limit = trim_limit(limit, get_token_decimals(&env)?)?;
         let storage = InstanceStorage::new(&env);
         let mut rate_limit_params = storage.outbound_rate_limit();
         rate_limit_params.set_limit(limit, &env, storage.rate_limit_duration());
@@ -420,7 +424,7 @@ impl NttManagerInterface for ManagerContract {
     }
 
     #[only_owner]
-    fn set_inbound_limit(env: Env, chain_id: u32, limit: u64) -> Result<(), NttManagerError> {
+    fn set_inbound_limit(env: Env, chain_id: u32, limit: i128) -> Result<(), NttManagerError> {
         validate_chain_id(chain_id).ok_or(NttManagerError::ChainIdTooLarge)?;
         set_inbound_limit_internal(&env, chain_id, limit)
     }
@@ -498,29 +502,35 @@ impl NttManagerInterface for ManagerContract {
 
 #[contractimpl]
 impl RateLimiterInterface for ManagerContract {
-    fn get_outbound_limit_params(env: Env) -> RateLimitParams {
-        InstanceStorage::new(&env).outbound_rate_limit()
+    fn get_outbound_limit(env: Env) -> Result<i128, NttManagerError> {
+        let limit = InstanceStorage::new(&env).outbound_rate_limit().limit;
+        untrim_limit(limit, get_token_decimals(&env)?)
     }
 
-    fn get_outbound_capacity(env: Env) -> u64 {
+    fn get_outbound_capacity(env: Env) -> Result<i128, NttManagerError> {
         let storage = InstanceStorage::new(&env);
-        let rate_limit = storage.outbound_rate_limit();
-        rate_limit.capacity_at(&env, storage.rate_limit_duration())
+        let capacity = storage
+            .outbound_rate_limit()
+            .capacity_at(&env, storage.rate_limit_duration());
+        untrim_limit(capacity, get_token_decimals(&env)?)
     }
 
-    fn get_inbound_capacity(env: Env, chain_id: u32) -> Option<u64> {
-        let storage = InstanceStorage::new(&env);
-        let duration = storage.rate_limit_duration();
-
+    fn get_inbound_capacity(env: Env, chain_id: u32) -> Result<Option<i128>, NttManagerError> {
+        let duration = InstanceStorage::new(&env).rate_limit_duration();
         PeerEntry::new(&env, chain_id)
             .get()
-            .map(|peer| peer.inbound_rate_limit.capacity_at(&env, duration))
+            .map(|peer| {
+                let capacity = peer.inbound_rate_limit.capacity_at(&env, duration);
+                untrim_limit(capacity, get_token_decimals(&env)?)
+            })
+            .transpose()
     }
 
-    fn get_inbound_limit_params(env: Env, chain_id: u32) -> Option<RateLimitParams> {
+    fn get_inbound_limit(env: Env, chain_id: u32) -> Result<Option<i128>, NttManagerError> {
         PeerEntry::new(&env, chain_id)
             .get()
-            .map(|peer| peer.inbound_rate_limit)
+            .map(|peer| untrim_limit(peer.inbound_rate_limit.limit, get_token_decimals(&env)?))
+            .transpose()
     }
 
     fn get_outbound_queue_item(

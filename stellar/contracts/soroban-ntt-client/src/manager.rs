@@ -99,21 +99,23 @@ pub trait NttManagerInterface {
     /// Registers or updates a peer NTT Manager on another chain.
     ///
     /// Stores the peer address, its token decimals (used for amount
-    /// normalization), and initializes its per-chain inbound rate limit.
+    /// normalization), and initializes its per-chain inbound rate limit,
+    /// given in token units.
     fn set_peer(
         env: Env,
         chain_id: u32,
         peer_address: BytesN<32>,
         token_decimals: u32,
-        inbound_limit: u64,
+        inbound_limit: i128,
     ) -> Result<(), NttManagerError>;
-    /// Updates the outbound rate limit capacity.
+    /// Updates the outbound rate limit, given in token units.
     ///
     /// Consumed capacity is adjusted proportionally so that pending queued
     /// transfers are not stranded by the change.
-    fn set_outbound_limit(env: Env, limit: u64) -> Result<(), NttManagerError>;
-    /// Updates the inbound rate limit capacity for a specific source chain.
-    fn set_inbound_limit(env: Env, chain_id: u32, limit: u64) -> Result<(), NttManagerError>;
+    fn set_outbound_limit(env: Env, limit: i128) -> Result<(), NttManagerError>;
+    /// Updates the inbound rate limit for a specific source chain, given in
+    /// token units.
+    fn set_inbound_limit(env: Env, chain_id: u32, limit: i128) -> Result<(), NttManagerError>;
     /// Updates the attestation threshold, the number of distinct transceivers
     /// that must attest to a message before it executes.
     fn set_threshold(env: Env, threshold: u32) -> Result<(), NttManagerError>;
