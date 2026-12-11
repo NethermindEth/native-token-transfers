@@ -18,7 +18,7 @@ const OUR_CHAIN: u32 = 2;
 fn ownership_two_step_transfer() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let new_owner = Address::generate(&env);
 
     client.transfer_ownership(&new_owner, &1000);
@@ -33,7 +33,7 @@ fn ownership_two_step_transfer() {
 fn renounce_ownership_is_disabled() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
 
     assert_eq!(
         client.try_renounce_ownership(),
@@ -53,7 +53,7 @@ fn renounce_ownership_is_disabled() {
 fn accept_ownership_rejects_missing_or_lapsed() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let new_owner = Address::generate(&env);
 
     assert_eq!(
@@ -75,13 +75,15 @@ fn accept_ownership_rejects_missing_or_lapsed() {
 fn privileged_setters_require_owner() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let peer = BytesN::from_array(&env, &[1u8; 32]);
     let hash = BytesN::from_array(&env, &[2u8; 32]);
     let addr = Address::generate(&env);
 
     env.mock_auths(&[]); // owner no longer authorizes anything
-    assert!(client.try_set_peer(&3, &peer, &7, &u64::MAX).is_err());
+    assert!(client
+        .try_set_peer(&3, &peer, &7, &u64::MAX.into())
+        .is_err());
     assert!(client.try_set_threshold(&1).is_err());
     assert!(client.try_set_transceiver(&addr).is_err());
     assert!(client.try_remove_transceiver(&addr).is_err());
@@ -96,7 +98,7 @@ fn privileged_setters_require_owner() {
 fn pause_allows_owner_or_pauser_only() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let pauser = Address::generate(&env);
     client.transfer_pauser(&owner, &Some(pauser.clone()));
     assert_eq!(client.get_pauser(), Some(pauser.clone()));
@@ -117,7 +119,7 @@ fn pause_allows_owner_or_pauser_only() {
 fn unpause_requires_owner() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let pauser = Address::generate(&env);
     client.transfer_pauser(&owner, &Some(pauser.clone()));
     client.pause(&pauser);
@@ -137,7 +139,7 @@ fn unpause_requires_owner() {
 fn transfer_pauser_authorization() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let pauser = Address::generate(&env);
 
     client.transfer_pauser(&owner, &Some(pauser.clone()));
@@ -161,7 +163,8 @@ fn transfer_pauser_authorization() {
 fn set_token_admin_hands_sac_admin_back() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, token, client) = setup_manager(&env, Mode::Burning, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, token, client) =
+        setup_manager(&env, Mode::Burning, OUR_CHAIN, u64::MAX.into(), 3600);
     let sac = StellarAssetClient::new(&env, &token);
     let issuer = sac.admin();
     sac.set_admin(&client.address);
@@ -189,7 +192,7 @@ fn set_token_admin_hands_sac_admin_back() {
 fn set_token_admin_requires_pause() {
     let env = Env::default();
     env.mock_all_auths();
-    let (owner, _, client) = setup_manager(&env, Mode::Burning, OUR_CHAIN, u64::MAX, 3600);
+    let (owner, _, client) = setup_manager(&env, Mode::Burning, OUR_CHAIN, u64::MAX.into(), 3600);
 
     assert_eq!(
         client.try_set_token_admin(&owner),

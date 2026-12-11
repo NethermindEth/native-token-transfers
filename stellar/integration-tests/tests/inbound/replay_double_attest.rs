@@ -21,7 +21,7 @@ fn setup() -> Fixture {
     stack.register_transceiver_addr(&ctx, &tcv2);
     stack.set_threshold(&ctx, 2);
 
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX.into());
     stack.set_transceiver_peer(&ctx, &tcv2, PEER_CHAIN, &PEER_ADDR);
 
     let recipient_addr = ctx.setup_identity("recipient_dbl");

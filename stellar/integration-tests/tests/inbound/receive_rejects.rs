@@ -27,7 +27,7 @@ fn setup() -> Fixture {
     let ctx = TestContext::from_env();
     let stack = Stack::deploy(&ctx, &StackOptions::default());
     stack.register_transceiver(&ctx);
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, PEER_DECIMALS, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, PEER_DECIMALS, u64::MAX.into());
     Fixture { ctx, stack }
 }
 

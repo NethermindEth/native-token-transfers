@@ -72,7 +72,7 @@ A peer is the NTT manager on another chain. Each peer carries its own inbound ra
 pub struct NttManagerPeer {
     pub address: BytesN<32>,
     pub token_decimals: u32,          // 1..=18, used for amount normalization
-    pub inbound_rate_limit: RateLimitParams,
+    pub inbound_rate_limit: RateLimitParams, // min(8, local_decimals) units
 }
 ```
 
@@ -86,7 +86,7 @@ Each direction is a token bucket:
 pub struct RateLimitParams { pub limit: u64, pub current_capacity: u64, pub last_tx_timestamp: u64 }
 ```
 
-Limits and capacity are in `min(8, local_decimals)` units, whatever the peer's decimals, though `OutboundTransferRateLimited` reports the capacity in the token's decimals. Capacity starts full, drains by the transfer amount in those units, and refills linearly over `RateLimitDuration` (default 86400 seconds). A transfer that exceeds the remaining capacity is either queued (if `should_queue`) or rejected. There are two independent buckets: one global outbound bucket, and one inbound bucket per peer.
+The owner sets limits in the token's units, and the limit and capacity views and `OutboundTransferRateLimited` report them in the token's units. The manager trims each limit to `min(8, local_decimals)` decimals with its token's decimals, rounding down, as EVM does, and keeps limits and capacity in those units, whatever the peer's decimals. A limit that is negative, or does not fit a `u64` once trimmed, fails with `InvalidLimit`. Capacity starts full, drains by the transfer amount in those units, and refills linearly over `RateLimitDuration` (default 86400 seconds). A transfer that exceeds the remaining capacity is either queued (if `should_queue`) or rejected. There are two independent buckets: one global outbound bucket, and one inbound bucket per peer.
 
 **Backflow** couples them. An outbound transfer that consumes outbound capacity refills that peer's inbound bucket, and an inbound transfer that consumes inbound capacity refills the outbound bucket. A queued transfer never consumes capacity, so completing it refills nothing. This keeps ordinary bidirectional traffic from draining one direction and deadlocking users. Setting a new limit preserves the amount already consumed, so a limit change never mints or destroys capacity instantly.
 
@@ -146,10 +146,10 @@ Signatures are exact. Owner-gated methods carry `#[only_owner]` and take no expl
 ```rust
 __constructor(
     owner: Address,
-    token: Address,           // SEP-41, at most 255 decimals
+    token: Address,           // SEP-41, at most 46 decimals
     mode: Mode,
     chain_id: u32,            // Wormhole chain id; 61 for Stellar
-    outbound_limit: u64,
+    outbound_limit: i128,     // token units
     rate_limit_duration: u64, // seconds, nonzero, for example 86400
     wormhole_core: Address,   // used to resolve inbound recipients
 )
@@ -174,7 +174,7 @@ __constructor(
 
 **Peers and rate limits** (owner-gated setters)
 
-`set_peer(chain_id, peer_address, token_decimals, inbound_limit)`, `set_outbound_limit(limit)`, `set_inbound_limit(chain_id, limit)`, plus views `get_peer`, `get_outbound_limit_params`, `get_outbound_capacity`, `get_inbound_capacity(chain_id)`, `get_inbound_limit_params(chain_id)`, `get_rate_limit_duration`.
+`set_peer(chain_id, peer_address, token_decimals, inbound_limit)`, `set_outbound_limit(limit)`, `set_inbound_limit(chain_id, limit)`, plus views `get_peer`, `get_outbound_limit`, `get_outbound_capacity`, `get_inbound_limit(chain_id)`, `get_inbound_capacity(chain_id)`, `get_rate_limit_duration`. Limits are `i128` token units on both sides.
 
 **Transfers**
 
@@ -251,6 +251,7 @@ The `NttManagerError` enum lives in [`soroban-ntt-client`](../soroban-ntt-client
 | 60–68  | Transfer flow, including `RecipientNotRegistered` (66) and `WormholeCoreCallFailed` (67) |
 | 80–84  | Attestation and redemption                                                               |
 | 85     | `CannotRenounceOwnership`                                                                |
+| 86     | `InvalidLimit`                                                                           |
 
 Owner and pause failures, except `CannotRenounceOwnership`, are not in this enum. They come from the OpenZeppelin Stellar libraries: `OwnableError` (2100–2102), `RoleTransferError` (2200–2203), and `PausableError::EnforcedPause` (1000), or `ExpectedPause` (1001) from `set_token_admin`.
 

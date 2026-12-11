@@ -10,7 +10,7 @@ pub fn setup_manager_with_token<'a>(
     env: &Env,
     mode: Mode,
     chain_id: u32,
-    outbound_limit: u64,
+    outbound_limit: i128,
     rate_limit_duration: u64,
     token: &Address,
 ) -> (Address, ManagerContractClient<'a>) {
@@ -37,7 +37,7 @@ pub fn setup_manager<'a>(
     env: &Env,
     mode: Mode,
     chain_id: u32,
-    outbound_limit: u64,
+    outbound_limit: i128,
     rate_limit_duration: u64,
 ) -> (Address, Address, ManagerContractClient<'a>) {
     let token = env

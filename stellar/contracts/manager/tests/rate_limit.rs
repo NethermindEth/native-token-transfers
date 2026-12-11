@@ -73,7 +73,12 @@ fn outbound_capacity_refills_over_time() {
     env.mock_all_auths();
     let (_, token, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, 1000, 3600);
     add_transceiver(&env, &client, 0, false);
-    client.set_peer(&PEER_CHAIN, &BytesN::from_array(&env, &[0x11; 32]), &7, &u64::MAX);
+    client.set_peer(
+        &PEER_CHAIN,
+        &BytesN::from_array(&env, &[0x11; 32]),
+        &7,
+        &u64::MAX.into(),
+    );
     let sender = Address::generate(&env);
     StellarAssetClient::new(&env, &token).mint(&sender, &1000);
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
@@ -95,7 +100,7 @@ fn queued_outbound_waits_full_duration() {
     let (_, token, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, 300, 3600);
     add_transceiver(&env, &client, 0, false);
     let peer_manager = BytesN::from_array(&env, &[0x11; 32]);
-    client.set_peer(&PEER_CHAIN, &peer_manager, &7, &u64::MAX);
+    client.set_peer(&PEER_CHAIN, &peer_manager, &7, &u64::MAX.into());
     let sender = Address::generate(&env);
     StellarAssetClient::new(&env, &token).mint(&sender, &903);
     let recipient = BytesN::from_array(&env, &[0x22; 32]);

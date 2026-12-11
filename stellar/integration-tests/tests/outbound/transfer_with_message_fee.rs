@@ -28,7 +28,7 @@ fn transfer_and_broadcast_pay_the_core_message_fee() {
         },
     );
     stack.register_transceiver(&ctx);
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, PEER_DECIMALS, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, PEER_DECIMALS, u64::MAX.into());
     let fee_vaa = build_set_message_fee_vaa_hex(FEE, &ctx.guardian_secret);
     cli::invoke(
         &ctx.admin_identity,

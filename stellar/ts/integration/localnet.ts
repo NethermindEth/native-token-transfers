@@ -269,11 +269,7 @@ type StackOptions = {
   mode: Ntt.Mode;
   /** Ignored in locking mode, which uses the 7-decimal native SAC. */
   tokenDecimals: number;
-  /**
-   * In the *trimmed* domain, which is what the constructor takes directly —
-   * unlike `StellarNtt.setOutboundLimit`, which trims for you. The two are the
-   * same number for a 7-decimal token, whose trimmed domain is also 7.
-   */
+  /** In token units; the manager trims it. */
   outboundLimit: bigint;
   /** Seconds — Soroban ledger time, not milliseconds. */
   rateLimitDuration: bigint;
@@ -323,7 +319,7 @@ export async function deployStack(
     // `Mode` is a unit enum, which crosses the ABI as its u32 discriminant.
     nativeToScVal(mode === "locking" ? 0 : 1, { type: "u32" }),
     nativeToScVal(env.chainId, { type: "u32" }),
-    nativeToScVal(outboundLimit, { type: "u64" }),
+    nativeToScVal(outboundLimit, { type: "i128" }),
     nativeToScVal(rateLimitDuration, { type: "u64" }),
     addressArg(core)
   );
@@ -558,5 +554,5 @@ const GOVERNANCE_EMITTER = Uint8Array.from({ length: 32 }, (_, i) =>
   i === 31 ? 4 : 0
 );
 
-/** The manager stores rate limits as a bare `u64`, so this is "no limit". */
+/** The largest limit a token of at most 8 decimals fits in the manager's `u64`: "no limit". */
 const MAX_U64 = 2n ** 64n - 1n;

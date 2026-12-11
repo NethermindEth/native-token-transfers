@@ -164,6 +164,7 @@ Two `#[repr(u32)]` `#[contracterror]` enums in [`errors.rs`](src/errors.rs). The
 | 60–68  | Outbound and inbound transfer flow (includes `RecipientNotRegistered = 66`, `WormholeCoreCallFailed = 67`) |
 | 80–84  | Attestation and redemption                                                                                 |
 | 85     | `CannotRenounceOwnership`                                                                                  |
+| 86     | `InvalidLimit`                                                                                             |
 
 `TransceiverError`:
 

@@ -61,6 +61,7 @@ const NTT_MANAGER_ERRORS: Record<number, string> = {
   83: "InvalidTargetChain",
   84: "TransferNotApproved",
   85: "CannotRenounceOwnership",
+  86: "InvalidLimit",
 };
 
 const TRANSCEIVER_ERRORS: Record<number, string> = {

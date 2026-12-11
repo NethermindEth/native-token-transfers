@@ -16,7 +16,7 @@ use wormhole_soroban_client::hash_address;
 
 use crate::{
     peers::{get_peer, refill_inbound},
-    rate_limit::{consume_or_delay_outbound, RateLimitResult},
+    rate_limit::{consume_or_delay_outbound, untrim_limit, RateLimitResult},
     state::{OutboundQueuedTransfer, TransferResult},
     storage::{InstanceStorage, OutboundQueueEntry, OutboundQueueNonceEntry},
     token_ops::{custody_tokens, get_token_decimals, release_tokens},
@@ -188,19 +188,15 @@ pub fn transfer_internal(
                 return Err(NttManagerError::TransferExceedsRateLimit);
             }
 
-            let current_capacity = storage
+            let capacity = storage
                 .outbound_rate_limit()
                 .capacity_at(env, storage.rate_limit_duration());
-            let capacity = TrimmedAmount::new(
-                current_capacity,
-                TrimmedAmount::MAX_DECIMALS.min(our_decimals),
-            )?;
             emit_outbound_transfer_rate_limited(
                 env,
                 sender,
                 sequence,
                 transfer_amount as i128,
-                capacity.untrim(our_decimals) as i128,
+                untrim_limit(capacity, our_decimals)?,
             );
 
             let queued = OutboundQueuedTransfer {
