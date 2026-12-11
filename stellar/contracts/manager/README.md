@@ -100,7 +100,7 @@ Limits and capacity are in `min(8, local_decimals)` units, whatever the peer's d
 4. **Rate-limit check:** consume outbound capacity for the trimmed amount, rescaled to `min(8, local_decimals)` decimals.
    - **Within capacity**: assign a sequence, build the `NttManagerMessage`, dispatch `send_message` to every enabled transceiver, refill the peer's inbound bucket (backflow), and return `TransferResult::immediate`.
    - **Over capacity, `should_queue = false`**: return `TransferExceedsRateLimit`; the host rolls back custody.
-   - **Over capacity, `should_queue = true`**: store the queued transfer with a release timestamp, emit the queue events, and return `TransferResult::queued`. No dispatch until it completes, and no backflow.
+   - **Over capacity, `should_queue = true`**: store the queued transfer with a release timestamp, emit the queue events, and return `TransferResult::queued` with its queue id. No dispatch until it completes, and no backflow.
 
 ```mermaid
 flowchart TD
@@ -111,7 +111,7 @@ flowchart TD
   q -->|yes| store["store queued transfer<br/>with release_timestamp"]
 ```
 
-A queued outbound transfer is stored under its sender and a per-sender queue id, which `OutboundTransferQueued` reports and `get_outbound_queue_nonce` returns for the next one. Only the sender's own queued transfers advance that id, so another sender's transfer cannot move the key a simulation declared. The message keeps the sequence it took at queue time.
+A queued outbound transfer is stored under its sender and a per-sender queue id, which the transfer's `TransferResult.queue_id` and `OutboundTransferQueued` report and `get_outbound_queue_nonce` returns for the next one. Only the sender's own queued transfers advance that id, so another sender's transfer cannot move the key a simulation declared. The message keeps the sequence it took at queue time.
 
 A queued outbound transfer completes permissionlessly through `complete_queued_transfer` once its release timestamp passes; it dispatches under the original sender and skips a second rate-limit check, because the delay already served that purpose. `cancel_queued_transfer` lets the original sender reclaim the funds, expanded back to local decimals, except while the contract is paused.
 

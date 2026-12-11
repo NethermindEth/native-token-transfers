@@ -41,7 +41,8 @@ pub struct NttManagerPeer {
 /// Result of a transfer operation, returned to the caller.
 ///
 /// Contains the sequence number for tracking, whether the transfer was queued
-/// due to rate limiting, and the message digest for verification.
+/// due to rate limiting, the message digest for verification, and the queue id
+/// that completes or cancels a queued transfer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[contracttype]
 pub struct TransferResult {
@@ -51,17 +52,30 @@ pub struct TransferResult {
     pub queued: bool,
     /// Keccak-256 digest of the NTT message payload.
     pub digest: BytesN<32>,
+    /// The sender's queue id when `queued`, which `complete_queued_transfer`
+    /// and `cancel_queued_transfer` take; `None` otherwise.
+    pub queue_id: Option<u64>,
 }
 
 impl TransferResult {
     /// Transfer dispatched to transceivers in the same call.
     pub fn immediate(sequence: u64, digest: BytesN<32>) -> Self {
-        Self { sequence, queued: false, digest }
+        Self {
+            sequence,
+            queued: false,
+            digest,
+            queue_id: None,
+        }
     }
 
     /// Transfer queued by the rate limiter and pending later release.
-    pub fn queued(sequence: u64, digest: BytesN<32>) -> Self {
-        Self { sequence, queued: true, digest }
+    pub fn queued(sequence: u64, queue_id: u64, digest: BytesN<32>) -> Self {
+        Self {
+            sequence,
+            queued: true,
+            digest,
+            queue_id: Some(queue_id),
+        }
     }
 }
 

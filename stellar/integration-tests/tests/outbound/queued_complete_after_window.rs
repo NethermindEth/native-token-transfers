@@ -50,6 +50,9 @@ fn queued_outbound_releases_after_window() {
         queued["queued"].as_bool().unwrap_or(false),
         "transfer over remaining capacity must report queued=true: got {queued}"
     );
+    let id = queued["queue_id"]
+        .as_u64()
+        .expect("queued transfer returns its queue id");
 
     let after_queue = f.stack.token_balance(&f.ctx, &f.ctx.admin_address);
     assert_eq!(
@@ -58,10 +61,9 @@ fn queued_outbound_releases_after_window() {
         "queued transfer must debit sender at queue time"
     );
 
-    // The admin's first queued transfer on this fresh stack takes queue id 0.
-    complete_after_window(|| f.stack.try_complete_queued_transfer(&f.ctx, 0));
+    complete_after_window(|| f.stack.try_complete_queued_transfer(&f.ctx, id));
 
-    let queue_item = f.stack.outbound_queue_item(&f.ctx, 0);
+    let queue_item = f.stack.outbound_queue_item(&f.ctx, id);
     assert!(
         queue_item.is_null(),
         "queue entry must be removed after release"

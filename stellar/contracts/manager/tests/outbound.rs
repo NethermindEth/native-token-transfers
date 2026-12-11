@@ -59,6 +59,7 @@ fn transfer_locks_tokens_and_dispatches() {
 
     let result = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &false);
     assert!(!result.queued);
+    assert_eq!(result.queue_id, None);
     assert_eq!(result.sequence, 1);
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
@@ -249,6 +250,32 @@ fn transfer_queues_when_rate_limited() {
     assert_eq!(TokenClient::new(&env, &token).balance(&sender), 900);
 }
 
+/// Each queued transfer returns the id its sender's queue holds it under, and
+/// that id completes it.
+#[test]
+fn queued_transfer_returns_its_queue_id() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, client, token, _, sender) = outbound_setup(&env, Mode::Locking, 50);
+    let other = Address::generate(&env);
+    StellarAssetClient::new(&env, &token).mint(&other, &1000);
+    let recipient = BytesN::from_array(&env, &RECIPIENT);
+    let queue = |from: &Address| {
+        client
+            .transfer(from, &100, &DEST_CHAIN, &recipient, &true)
+            .queue_id
+    };
+
+    assert_eq!(queue(&sender), Some(0));
+    assert_eq!(queue(&sender), Some(1));
+    assert_eq!(queue(&other), Some(0));
+
+    let item = client.get_outbound_queue_item(&sender, &1).unwrap();
+    env.ledger().set_timestamp(item.release_timestamp);
+    client.complete_queued_transfer(&sender, &sender, &1);
+    assert!(client.get_outbound_queue_item(&sender, &1).is_none());
+}
+
 /// Locking custody rejects a token whose `transfer` credits the manager less
 /// than the amount, so nothing is sent or locked.
 #[test]
@@ -348,6 +375,7 @@ fn complete_queued_transfer_releases_after_window() {
 
     let completed = client.complete_queued_transfer(&sender, &sender, &0);
     assert!(!completed.queued);
+    assert_eq!(completed.queue_id, None);
     assert!(MockTransceiverClient::new(&env, &transceiver).last_sent().is_some());
 
     assert_eq!(
