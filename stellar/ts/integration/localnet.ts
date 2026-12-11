@@ -31,6 +31,7 @@ import {
 } from "@stellar/stellar-sdk";
 import type { Transaction } from "@stellar/stellar-sdk";
 import type { Chain } from "@wormhole-foundation/sdk-base";
+import { applyChainsConfigConfigOverrides } from "@wormhole-foundation/sdk-connect";
 import {
   UniversalAddress,
   createVAA,
@@ -61,6 +62,18 @@ const STELLAR_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const env = loadEnv();
 
 export const rpc = new SorobanRpc.Server(env.rpcUrl, { allowHttp: true });
+
+/**
+ * A client from the platform's `getRpc`, on the same RPC as {@link rpc}. It
+ * loads stellar-sdk through the platform package, so a binding built on it
+ * fails if the install holds a second copy.
+ */
+export const platformRpc = new StellarPlatform(
+  NETWORK,
+  applyChainsConfigConfigOverrides(NETWORK, StellarPlatform._platform, {
+    [CHAIN]: { rpc: env.rpcUrl },
+  })
+).getRpc(CHAIN);
 
 /**
  * The account every transaction in a test file is sourced from. Regenerated per
@@ -202,7 +215,11 @@ async function simulate(
 async function submit(
   tx: StellarUnsignedTransaction<typeof NETWORK, typeof CHAIN>
 ): Promise<unknown> {
-  const signer = await getStellarSigner(rpc, admin.secret());
+  // Uploading the manager wasm costs about 5.2 XLM, above the signer's 5 XLM
+  // default cap, which stays the right default for a user's signer.
+  const signer = await getStellarSigner(rpc, admin.secret(), {
+    maxFee: 1_000_000_000n,
+  });
   const [hash] = await signer.signAndSend([tx]);
   if (hash === undefined) throw new Error(`${tx.description} returned no hash`);
   const result = await rpc.getTransaction(hash);
@@ -456,7 +473,10 @@ export async function findEvent(
   contractId: string,
   name: string
 ): Promise<Record<string, unknown>> {
-  const startLedger = Math.max(1, (await rpc.getLatestLedger()).sequence - 200);
+  // The RPC rejects a start below the oldest ledger it holds, which a young
+  // localnet's `latest - 200` is.
+  const { latestLedger, oldestLedger } = await rpc.getHealth();
+  const startLedger = Math.max(oldestLedger, latestLedger - 200);
   const deadline = Date.now() + EVENT_TIMEOUT_MS;
   do {
     const { events } = await rpc.getEvents({

@@ -48,6 +48,17 @@ jobs:
           node-version: "20"
           cache: "npm"
 
+      # `npm ci` copies the linked Stellar SDK packages from a sibling checkout
+      # (see `.npmrc`), so it needs that checkout, at the ref sdk.yml builds.
+      - name: Check out the Stellar SDK packages
+        uses: actions/checkout@v5
+        with:
+          repository: NethermindEth/wormhole-sdk-ts
+          ref: a1c0c205d0b6067d2b492b9b149c8de57cc9d386
+          path: wormhole-sdk-ts-src
+      - name: Move it beside this checkout
+        run: mv wormhole-sdk-ts-src ../wormhole-sdk-ts
+
       - name: Install dependencies
         run: npm ci
 

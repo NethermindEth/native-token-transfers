@@ -21,12 +21,14 @@ import {
   getStellarSigner,
 } from "@wormhole-foundation/sdk-stellar";
 import { AddressNotFoundError, resolveAddress } from "../src/address.js";
+import { StellarNtt } from "../src/ntt.js";
 import { asBytes } from "../src/scval-types.js";
 import type { Stack } from "./localnet.js";
 import {
   admin,
   adminAddress,
   balanceOf,
+  CHAIN,
   completeAfterWindow,
   deployStack,
   drive,
@@ -36,6 +38,7 @@ import {
   inboundVaa,
   mint,
   NETWORK,
+  platformRpc,
   rpc,
 } from "./localnet.js";
 
@@ -165,6 +168,32 @@ describe("burning manager", () => {
     expect(payload.recipientChain).toBe(PEER_CHAIN);
     // Trimmed to min(8, local 7, peer 8), so the amount is unchanged at 7.
     expect(payload.trimmedAmount).toEqual({ decimals: 7, amount: AMOUNT });
+  });
+
+  it("transfers through the platform's RPC client", async () => {
+    const ntt = new StellarNtt(
+      NETWORK,
+      CHAIN,
+      platformRpc,
+      stack.ntt.contracts
+    );
+    const before = await balanceOf(stack.token, admin.publicKey());
+
+    await drive(
+      ntt.transfer(
+        adminAddress(),
+        AMOUNT,
+        {
+          chain: PEER_CHAIN,
+          address: new UniversalAddress(new Uint8Array(32).fill(0x40)),
+        },
+        { queue: false, automatic: false }
+      )
+    );
+
+    expect(await balanceOf(stack.token, admin.publicKey())).toBe(
+      before - AMOUNT
+    );
   });
 
   it("resolves an address only after it is recorded", async () => {
