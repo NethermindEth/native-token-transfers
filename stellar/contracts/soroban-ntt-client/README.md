@@ -179,7 +179,7 @@ Owner and pause failures, except `CannotRenounceOwnership`, do not appear in the
 
 ## Events
 
-Event structs live here so any observer (indexers, the Global Accountant, the integration tests) reads them from one definition. Each has an `emit_*` helper the contracts call after a successful state change. The manager emits `TransferSent`, `TransferRedeemed`, `MessageAttestedTo`, `ThresholdChanged`, `TransceiverAdded`, `TransceiverRemoved`, `PeerUpdated`, `OutboundTransferCancelled`, `OutboundTransferQueued`, `OutboundTransferRateLimited`, `InboundTransferQueued`, and `MessageAlreadyExecuted`. The transceiver emits `MessageSent`, `MessageReceived`, and `PeerSet`. `TransferSent`, `OutboundTransferRateLimited`, and `OutboundTransferCancelled` report amounts in the token's decimals, as on EVM. See [`events.rs`](src/events.rs) for the exact topics and fields.
+Event structs live here so any observer (indexers, the Global Accountant, the integration tests) reads them from one definition. Each has an `emit_*` helper the contracts call after a successful state change. The manager emits `TransferSent`, `TransferRedeemed`, `MessageAttestedTo`, `ThresholdChanged`, `OutboundTransferLimitUpdated`, `InboundTransferLimitUpdated`, `TransceiverAdded`, `TransceiverRemoved`, `PeerUpdated`, `OutboundTransferCancelled`, `OutboundTransferQueued`, `OutboundTransferRateLimited`, `InboundTransferQueued`, and `MessageAlreadyExecuted`. The transceiver emits `MessageSent`, `MessageReceived`, and `PeerSet`. `TransferSent`, `OutboundTransferRateLimited`, `OutboundTransferCancelled`, and the two limit events report amounts in the token's decimals, as on EVM. See [`events.rs`](src/events.rs) for the exact topics and fields.
 
 ## Cross-contract interfaces
 
