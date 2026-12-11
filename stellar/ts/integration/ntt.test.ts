@@ -325,12 +325,14 @@ describe("rate limiting", () => {
     const hashes: string[] = [];
     for await (const tx of transferOut(OVER_LIMIT, true))
       hashes.push(...(await signer.signAndSend([tx])));
-    const { sequence, queued } = await stack.ntt.getTransferResult(hashes[0]!);
+    const { sequence, queued, queueId } = await stack.ntt.getTransferResult(
+      hashes[0]!
+    );
     expect(queued).toBe(true);
 
-    // The queue entry is keyed by sender and that sender's queue id.
+    // The queue entry is keyed by sender and the queue id the transfer returned.
     const sender = adminAddress();
-    const id = (await stack.ntt.getOutboundQueueNonce(sender)) - 1n;
+    const id = queueId!;
     const item = await stack.ntt.getOutboundQueuedTransfer(sender, id);
     expect(item).not.toBeNull();
     expect(item?.sender).toBe(admin.publicKey());

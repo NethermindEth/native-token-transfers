@@ -38,7 +38,7 @@ Submit each transaction `redeem` yields and wait until it lands before you resum
 
 ## Find a queued transfer
 
-A queued transfer is completed or cancelled by its sender and a per-sender queue id. `getTransferResult(hash)` reads the sequence, the queued flag and the digest from the confirmed transaction, given the hash that `signSendWait` or `signAndSend` returned. It reads the transaction's return value, so it works only while the RPC still holds the transaction. The transfer's id is the one below `getOutboundQueueNonce(sender)` whose `getOutboundQueuedTransfer(sender, id)` has that sequence.
+A queued transfer is completed or cancelled by its sender and a per-sender queue id. `getTransferResult(hash)` reads the sequence, the queued flag, the digest and that queue id from the confirmed transaction, given the hash that `signSendWait` or `signAndSend` returned. It reads the transaction's return value, so it works only while the RPC still holds the transaction.
 
 ## Replace a transceiver
 

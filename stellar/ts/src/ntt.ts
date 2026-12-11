@@ -275,8 +275,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   /**
    * Returns `sender`'s outbound transfer queued under `id`, if the rate limiter
    * held it back. Stellar-specific: the queue is keyed by sender and a
-   * per-sender id, not by sequence or digest. A transfer's id is the one below
-   * {@link getOutboundQueueNonce} whose entry has the `sequence` that
+   * per-sender id, not by sequence or digest. The id is the `queueId` that
    * {@link getTransferResult} reads.
    */
   async getOutboundQueuedTransfer(
@@ -399,9 +398,10 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   }
 
   /**
-   * Dispatches `sender`'s outbound transfer queued under `id` (see
-   * {@link getOutboundQueuedTransfer}). Also permissionless once the delay has
-   * been served; the message is sent under the sequence it took when queued.
+   * Dispatches `sender`'s outbound transfer queued under `id`, the `queueId`
+   * that {@link getTransferResult} reads. Also permissionless once the delay
+   * has been served; the message is sent under the sequence it took when
+   * queued.
    * `payer` authorizes the call and pays every transceiver's quote in XLM.
    */
   async *completeOutboundQueuedTransfer(
@@ -425,9 +425,10 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   }
 
   /**
-   * Abandons `sender`'s outbound transfer queued under `id` and refunds the
-   * custodied tokens. The queue is keyed by sender, so `sender` is both the
-   * authorizing address and the refund recipient.
+   * Abandons `sender`'s outbound transfer queued under `id`, the `queueId`
+   * that {@link getTransferResult} reads, and refunds the custodied tokens.
+   * The queue is keyed by sender, so `sender` is both the authorizing address
+   * and the refund recipient.
    */
   async *cancelOutboundQueuedTransfer(
     sender: AccountAddress<C>,
@@ -523,7 +524,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
    * separate approve step. The sender also pays every transceiver's quote in
    * XLM (see {@link quoteDeliveryPrice}); a queued transfer charges whoever
    * completes it instead. {@link getTransferResult} reads the sequence, the
-   * queued flag and the digest from the confirmed transaction.
+   * queued flag, the digest and the queue id from the confirmed transaction.
    */
   async *transfer(
     sender: AccountAddress<C>,
