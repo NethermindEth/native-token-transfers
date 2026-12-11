@@ -52,7 +52,6 @@ import {
   decodeMode,
   decodeNttManagerPeer,
   decodeOutboundQueuedTransfer,
-  decodeRateLimitParams,
   decodeTransceiverFee,
   decodeTransceiverInfo,
   decodeTransferResult,
@@ -197,8 +196,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
     const peer = await this.read("get_peer", chainIdArg(chain));
     if (peer === null) return null;
 
-    const { address, tokenDecimals, inboundRateLimit } =
-      decodeNttManagerPeer(peer);
+    const { address, tokenDecimals } = decodeNttManagerPeer(peer);
     return {
       // A peer address is the 32 wire bytes; on a Stellar peer that is a
       // one-way `hash_address`, so it stays universal rather than native.
@@ -207,7 +205,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
         address: new UniversalAddress(new Uint8Array(address)),
       },
       tokenDecimals,
-      inboundLimit: await this.untrim(inboundRateLimit.limit),
+      inboundLimit: await this.getInboundLimit(chain),
     };
   }
 
@@ -216,13 +214,11 @@ export class StellarNtt<N extends Network, C extends StellarChains>
    * time-based refill.
    */
   async getCurrentOutboundCapacity(): Promise<bigint> {
-    return this.untrim(asBigint(await this.read("get_outbound_capacity")));
+    return asBigint(await this.read("get_outbound_capacity"));
   }
 
   async getOutboundLimit(): Promise<bigint> {
-    return this.untrim(
-      decodeRateLimitParams(await this.read("get_outbound_limit_params")).limit
-    );
+    return asBigint(await this.read("get_outbound_limit"));
   }
 
   // Inbound rate limits live on the peer entry, so both of these report 0 for a
@@ -233,17 +229,12 @@ export class StellarNtt<N extends Network, C extends StellarChains>
       "get_inbound_capacity",
       chainIdArg(fromChain)
     );
-    return capacity === null ? 0n : this.untrim(asBigint(capacity));
+    return capacity === null ? 0n : asBigint(capacity);
   }
 
   async getInboundLimit(fromChain: Chain): Promise<bigint> {
-    const params = await this.read(
-      "get_inbound_limit_params",
-      chainIdArg(fromChain)
-    );
-    return params === null
-      ? 0n
-      : this.untrim(decodeRateLimitParams(params).limit);
+    const limit = await this.read("get_inbound_limit", chainIdArg(fromChain));
+    return limit === null ? 0n : asBigint(limit);
   }
 
   /** Returns the duration in seconds, not milliseconds: Soroban ledger time. */
@@ -569,7 +560,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   /**
    * Registers or updates the manager on `peer.chain`. `tokenDecimals` are the
    * peer token's, used to normalize amounts; `inboundLimit` is in this token's
-   * decimals, and `trimArg` trims it on the way in (see {@link setInboundLimit}).
+   * units, and the manager trims it.
    */
   async *setPeer(
     peer: ChainAddress,
@@ -584,7 +575,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
       chainIdArg(peer.chain),
       chainAddressArg(peer, "peer"),
       nativeToScVal(tokenDecimals, { type: "u32" }),
-      await this.trimArg(inboundLimit)
+      nativeToScVal(inboundLimit, { type: "i128" })
     );
   }
 
@@ -646,7 +637,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
     );
   }
 
-  /** Sets the outbound rate limit, in the token's decimals (see {@link trimArg}). */
+  /** Sets the outbound rate limit, in the token's units. */
   async *setOutboundLimit(
     limit: bigint,
     payer?: AccountAddress<C>
@@ -655,14 +646,11 @@ export class StellarNtt<N extends Network, C extends StellarChains>
       payer,
       "Ntt.setOutboundLimit",
       "set_outbound_limit",
-      await this.trimArg(limit)
+      nativeToScVal(limit, { type: "i128" })
     );
   }
 
-  /**
-   * Sets the inbound rate limit for `fromChain`, in the token's decimals (see
-   * {@link trimArg}).
-   */
+  /** Sets the inbound rate limit for `fromChain`, in the token's units. */
   async *setInboundLimit(
     fromChain: Chain,
     limit: bigint,
@@ -673,7 +661,7 @@ export class StellarNtt<N extends Network, C extends StellarChains>
       "Ntt.setInboundLimit",
       "set_inbound_limit",
       chainIdArg(fromChain),
-      await this.trimArg(limit)
+      nativeToScVal(limit, { type: "i128" })
     );
   }
 
@@ -891,21 +879,6 @@ export class StellarNtt<N extends Network, C extends StellarChains>
   }
 
   /**
-   * Rescales a rate-limit amount into the token's own decimals.
-   *
-   * The manager consumes and stores rate limits in the trimmed domain
-   * (`min(8, tokenDecimals)`, matching EVM's `_setOutboundLimit`), but the
-   * `Ntt` interface reports amounts in token decimals. Unlike EVM's
-   * `TrimmedAmount`, Soroban's `RateLimitParams` is a bare `u64` that carries no
-   * decimals, so there is nothing to read back and this binding has to
-   * reconstruct the scale.
-   */
-  private async untrim(trimmed: bigint): Promise<bigint> {
-    const decimals = await this.getTokenDecimals();
-    return trimmed * 10n ** BigInt(Math.max(0, decimals - TRIMMED_DECIMALS));
-  }
-
-  /**
    * Returns the transceiver at `ix`. Index 0 is this binding's slot for its
    * configured Wormhole transceiver, not the manager's registry index.
    */
@@ -927,30 +900,6 @@ export class StellarNtt<N extends Network, C extends StellarChains>
       new Contract(this.managerAddress).call(method, ...args),
       description
     );
-  }
-
-  /**
-   * Rescales a rate limit from the token's decimals into the trimmed domain
-   * the manager stores it in — the exact inverse of {@link untrim}, which
-   * explains why the scale has to be reconstructed at all.
-   * Skipping this would set every limit `10^(decimals - 8)` too high.
-   *
-   * Rounds down: a limit that is not a whole number of trimmed units cannot be
-   * represented, and rounding up would raise the limit that was asked for.
-   */
-  private async trimArg(amount: bigint): Promise<xdr.ScVal> {
-    const decimals = await this.getTokenDecimals();
-    const trimmed =
-      amount / 10n ** BigInt(Math.max(0, decimals - TRIMMED_DECIMALS));
-    if (trimmed > MAX_U64)
-      throw new Error(`Rate limit ${amount} overflows the manager's u64`);
-    // A limit under one trimmed unit would floor to zero, which the rate
-    // limiter reads as "allow nothing" — not what a small limit asked for.
-    if (amount > 0n && trimmed === 0n)
-      throw new Error(
-        `Rate limit ${amount} is below one trimmed unit of a ${decimals}-decimal token`
-      );
-    return nativeToScVal(trimmed, { type: "u64" });
   }
 
   /**
@@ -1202,12 +1151,6 @@ const noChildren: AuthPolicy = async ([call]) => {
 /** Names a call that a write has no reason to authorize. */
 const unexpectedCall = ({ contract, method }: AuthorizedCall): Error =>
   new Error(`Unexpected call in the auth tree: ${contract}.${method}`);
-
-/** `TrimmedAmount::MAX_DECIMALS` — the ceiling of the shared NTT amount domain. */
-const TRIMMED_DECIMALS = 8;
-
-/** The manager stores rate limits as a bare `u64`, so a trimmed limit has to fit one. */
-const MAX_U64 = 2n ** 64n - 1n;
 
 /** The manager methods that return a `TransferResult`. */
 const TRANSFER_METHODS: readonly string[] = [

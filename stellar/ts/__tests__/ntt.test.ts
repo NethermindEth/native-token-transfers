@@ -75,17 +75,9 @@ const managerState: Record<string, unknown> = {
     },
   },
   get_outbound_capacity: 900n,
-  get_outbound_limit_params: {
-    limit: 1000n,
-    current_capacity: 900n,
-    last_tx_timestamp: 1700000000n,
-  },
+  get_outbound_limit: 1000n,
   get_inbound_capacity: 500n,
-  get_inbound_limit_params: {
-    limit: 800n,
-    current_capacity: 500n,
-    last_tx_timestamp: 1700000000n,
-  },
+  get_inbound_limit: 800n,
   get_rate_limit_duration: 86400n,
   get_inbound_queue_item: {
     recipient: OWNER,
@@ -337,14 +329,15 @@ describe("StellarNtt config getters", () => {
   it("returns a peer's wire address as universal", async () => {
     // The peer's 32 bytes are opaque here — on a Stellar peer they are a
     // one-way `hash_address`, so they must not be read back as a native
-    // address.
+    // address. The inbound limit comes from `get_inbound_limit` in token
+    // units, not from the peer entry's trimmed rate limit.
     await expect(ntt().getPeer("Ethereum")).resolves.toEqual({
       address: {
         chain: "Ethereum",
         address: new UniversalAddress(new Uint8Array(Buffer.alloc(32, 0xab))),
       },
       tokenDecimals: 18,
-      inboundLimit: 1000n,
+      inboundLimit: 800n,
     });
   });
 
@@ -357,7 +350,6 @@ describe("StellarNtt config getters", () => {
 describe("StellarNtt rate limits", () => {
   it("reads outbound capacity, limits and the refill window", async () => {
     const n = ntt();
-    // `token_decimals` is 7, so the trimmed domain is already the token's.
     await expect(n.getCurrentOutboundCapacity()).resolves.toEqual(900n);
     await expect(n.getOutboundLimit()).resolves.toEqual(1000n);
     // Seconds, not milliseconds — Soroban ledger time.
@@ -377,28 +369,21 @@ describe("StellarNtt rate limits", () => {
     ).toEqual([2, 2]);
   });
 
-  it("rescales limits out of the trimmed domain into token decimals", async () => {
-    // The manager consumes rate limits in trimmed units (min(8, decimals)) and
-    // stores a bare u64, so an 18-decimal token needs 10 decimals put back.
+  it("returns the manager's token units without reading token_decimals", async () => {
     overrides = { token_decimals: 18 };
     const n = ntt();
-    await expect(n.getCurrentOutboundCapacity()).resolves.toEqual(
-      900n * 10n ** 10n
-    );
-    await expect(n.getOutboundLimit()).resolves.toEqual(1000n * 10n ** 10n);
+    await expect(n.getCurrentOutboundCapacity()).resolves.toEqual(900n);
+    await expect(n.getOutboundLimit()).resolves.toEqual(1000n);
     await expect(n.getCurrentInboundCapacity("Ethereum")).resolves.toEqual(
-      500n * 10n ** 10n
+      500n
     );
-    await expect(n.getInboundLimit("Ethereum")).resolves.toEqual(
-      800n * 10n ** 10n
-    );
-    expect((await n.getPeer("Ethereum"))!.inboundLimit).toEqual(
-      1000n * 10n ** 10n
-    );
+    await expect(n.getInboundLimit("Ethereum")).resolves.toEqual(800n);
+    expect((await n.getPeer("Ethereum"))!.inboundLimit).toEqual(800n);
+    expect(calls.map((c) => c.method)).not.toContain("token_decimals");
   });
 
   it("reports no capacity for a chain that is not a peer", async () => {
-    overrides = { get_inbound_capacity: null, get_inbound_limit_params: null };
+    overrides = { get_inbound_capacity: null, get_inbound_limit: null };
     const n = ntt();
     await expect(n.getCurrentInboundCapacity("Ethereum")).resolves.toEqual(0n);
     await expect(n.getInboundLimit("Ethereum")).resolves.toEqual(0n);
@@ -694,51 +679,24 @@ describe("StellarNtt admin setters", () => {
     expect((await one(ntt().unpause(owner))).method).toEqual("unpause");
   });
 
-  it("trims rate limits into the domain the manager stores", async () => {
-    // The manager stores a bare u64 in the trimmed domain, so an 18-decimal
-    // token's limit has to lose 10 decimals on the way in — the exact inverse
-    // of what the reads put back, or every limit lands 10^10 too high.
-    overrides = { token_decimals: 18 };
-    const limit = 1000n * 10n ** 10n;
-    expect((await one(ntt().setOutboundLimit(limit, owner))).args).toEqual([
-      1000n,
-    ]);
-    expect(
-      (await one(ntt().setInboundLimit("Ethereum", limit, owner))).args
-    ).toEqual([2, 1000n]);
-    expect((await one(ntt().setPeer(peer, 18, limit, owner))).args[3]).toEqual(
-      1000n
-    );
-  });
-
-  it("round-trips a limit through set and read", async () => {
-    overrides = { token_decimals: 18 };
-    const n = ntt();
-    const [stored] = (await one(n.setOutboundLimit(4_200n * 10n ** 10n, owner)))
-      .args as [bigint];
-    overrides = {
-      token_decimals: 18,
-      get_outbound_limit_params: {
-        limit: stored,
-        current_capacity: stored,
-        last_tx_timestamp: 0n,
-      },
-    };
-    await expect(n.getOutboundLimit()).resolves.toEqual(4_200n * 10n ** 10n);
-  });
-
-  it("refuses a limit the manager cannot represent", async () => {
-    // 7 decimals, so nothing is trimmed away and the u64 is the real ceiling.
-    await expect(
-      collect(ntt().setOutboundLimit(2n ** 64n, owner))
-    ).rejects.toThrow(/overflows/);
-
-    // The other end: a limit under one trimmed unit floors to zero, which the
-    // rate limiter reads as "allow nothing" rather than "allow a little".
-    overrides = { token_decimals: 18 };
-    await expect(collect(ntt().setOutboundLimit(1n, owner))).rejects.toThrow(
-      /below one trimmed unit/
-    );
+  it("sends limits as the i128 given, with no token_decimals read", async () => {
+    // The manager trims a limit with its own token's decimals, so an
+    // 18-decimal limit, dust included, goes out as given.
+    const limit = 1_500_000_000_000_000_001n;
+    const txs = [
+      ...(await collect(ntt().setOutboundLimit(limit, owner))),
+      ...(await collect(ntt().setInboundLimit("Ethereum", limit, owner))),
+      ...(await collect(ntt().setPeer(peer, 18, limit, owner))),
+    ];
+    for (const tx of txs) {
+      const [operation] = tx.transaction.operations as [
+        Operation.InvokeHostFunction,
+      ];
+      const arg = operation.func.invokeContract().args().at(-1)!;
+      expect(arg.switch()).toEqual(xdr.ScValType.scvI128());
+      expect(scValToNative(arg)).toEqual(limit);
+    }
+    expect(calls.map((c) => c.method)).not.toContain("token_decimals");
   });
 
   it("refuses an admin call nobody can source", async () => {
