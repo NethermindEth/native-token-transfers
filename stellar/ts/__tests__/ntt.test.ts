@@ -1490,6 +1490,9 @@ describe("StellarNtt.getTransferResult", () => {
       sequence: nativeToScVal(9n, { type: "u64" }),
       queued: nativeToScVal(queued),
       digest: nativeToScVal(digest),
+      queue_id: queued
+        ? nativeToScVal(4n, { type: "u64" })
+        : xdr.ScVal.scvVoid(),
     });
   /** A transaction that makes one call to `method` on `contract`. */
   const callTo = (contract: string, method: string) =>
@@ -1531,13 +1534,14 @@ describe("StellarNtt.getTransferResult", () => {
     returnValue: returned(queued),
   });
 
-  it("reads the sequence, queued flag and digest of a confirmed transfer", async () => {
+  it("reads the sequence, queued flag, digest and queue id of a confirmed transfer", async () => {
     const tx = callTo(MANAGER, "transfer");
     const { n } = reading(success(tx));
     await expect(n.getTransferResult(hashOf(tx))).resolves.toEqual({
       sequence: 9n,
       queued: true,
       digest,
+      queueId: 4n,
     });
   });
 
@@ -1551,6 +1555,7 @@ describe("StellarNtt.getTransferResult", () => {
       sequence: 9n,
       queued: false,
       digest,
+      queueId: null,
     });
   });
 

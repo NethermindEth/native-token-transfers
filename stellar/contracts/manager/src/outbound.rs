@@ -237,7 +237,7 @@ pub fn transfer_internal(
             let our_chain_id = storage.chain_id()?;
             let digest = ntt_message.compute_digest(env, our_chain_id as u16)?;
 
-            Ok(TransferResult::queued(sequence, digest))
+            Ok(TransferResult::queued(sequence, id, digest))
         }
     }
 }

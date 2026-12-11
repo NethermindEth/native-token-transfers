@@ -508,7 +508,7 @@ impl Stack {
 
     /// Initiates an outbound transfer from `ctx.admin_address`, signed by
     /// `ctx.admin_identity`. Returns the raw JSON response so callers can
-    /// read `queued` and `sequence`.
+    /// read `queued`, `sequence` and `queue_id`.
     pub fn transfer(
         &self,
         ctx: &TestContext,

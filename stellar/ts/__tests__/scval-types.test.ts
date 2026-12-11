@@ -84,12 +84,14 @@ describe("ScVal decoders", () => {
       sequence: u64(7n),
       queued: xdr.ScVal.scvBool(true),
       digest: bytes(0x01),
+      queue_id: u64(3n),
     });
 
     expect(decodeTransferResult(result)).toEqual({
       sequence: 7n,
       queued: true,
       digest: Buffer.alloc(32, 0x01),
+      queueId: 3n,
     });
   });
 

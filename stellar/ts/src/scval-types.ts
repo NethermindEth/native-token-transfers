@@ -163,6 +163,8 @@ export type TransferResult = {
   sequence: bigint;
   queued: boolean;
   digest: Uint8Array;
+  /** The sender's queue id when `queued`; `null` otherwise. */
+  queueId: bigint | null;
 };
 
 export function decodeTransferResult(value: unknown): TransferResult {
@@ -171,6 +173,7 @@ export function decodeTransferResult(value: unknown): TransferResult {
     sequence: field(s, "sequence", isBigint),
     queued: field(s, "queued", isBoolean),
     digest: field(s, "digest", isBytes),
+    queueId: optionalField(s, "queue_id", isBigint),
   };
 }
 
