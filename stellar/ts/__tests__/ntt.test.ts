@@ -304,6 +304,16 @@ describe("StellarNtt construction", () => {
   });
 });
 
+describe("stellar-sdk", () => {
+  it("is the copy the platform's RPC client uses", () => {
+    // That client checks the transactions the binding builds with
+    // `instanceof`, which fails when the install holds two copies.
+    expect(new StellarPlatform("Testnet").getRpc("Stellar")).toBeInstanceOf(
+      SorobanRpc.Server
+    );
+  });
+});
+
 describe("StellarNtt config getters", () => {
   it("reads the manager's configuration", async () => {
     const n = ntt();
