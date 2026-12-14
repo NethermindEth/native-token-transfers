@@ -8,8 +8,9 @@ mod transceiver;
 
 use common::{setup_manager, setup_manager_with_token};
 use soroban_ntt_client::{
-    Mode, NttManagerError, NttManagerMessage, OutboundTransferCancelled, OutboundTransferQueued,
-    OutboundTransferRateLimited, TransferSent, TrimmedAmount,
+    InboundTransferLimitUpdated, Mode, NttManagerError, NttManagerMessage,
+    OutboundTransferCancelled, OutboundTransferLimitUpdated, OutboundTransferQueued,
+    OutboundTransferRateLimited, PeerUpdated, TransferSent, TrimmedAmount,
 };
 use soroban_sdk::{
     symbol_short,
@@ -303,6 +304,69 @@ fn limits_are_trimmed_with_token_decimals() {
     assert_eq!(peer.inbound_rate_limit.limit, 150_000_000);
     assert_eq!(client.get_inbound_limit(&DEST_CHAIN), Some(expected));
     assert_eq!(client.get_inbound_capacity(&DEST_CHAIN), Some(expected));
+}
+
+/// Every limit write emits the old and new limit in token units, as stored:
+/// the dust below 8 decimals is dropped.
+#[test]
+fn limit_updates_emit_token_units() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env.register(MockToken, (18u32,));
+    let scale = 10_000_000_000; // 18 to 8 decimals
+    let (_, client) =
+        setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, 3 * scale + 1, 3600, &token);
+    assert_eq!(
+        env.events().all().filter_by_contract(&client.address),
+        std::vec![OutboundTransferLimitUpdated {
+            old_limit: 0,
+            new_limit: 3 * scale
+        }
+        .to_xdr(&env, &client.address)]
+    );
+
+    client.set_outbound_limit(&(5 * scale + 1));
+    assert_eq!(
+        env.events().all().filter_by_contract(&client.address),
+        std::vec![OutboundTransferLimitUpdated {
+            old_limit: 3 * scale,
+            new_limit: 5 * scale
+        }
+        .to_xdr(&env, &client.address)]
+    );
+
+    let peer = BytesN::from_array(&env, &[0xAA; 32]);
+    client.set_peer(&DEST_CHAIN, &peer, &8, &(7 * scale + 1));
+    assert_eq!(
+        env.events().all().filter_by_contract(&client.address),
+        std::vec![
+            InboundTransferLimitUpdated {
+                chain_id: DEST_CHAIN,
+                old_limit: 0,
+                new_limit: 7 * scale,
+            }
+            .to_xdr(&env, &client.address),
+            PeerUpdated {
+                chain_id: DEST_CHAIN,
+                old_peer_contract: BytesN::from_array(&env, &[0u8; 32]),
+                old_peer_decimals: 0,
+                peer_contract: peer,
+                peer_decimals: 8,
+            }
+            .to_xdr(&env, &client.address),
+        ]
+    );
+
+    client.set_inbound_limit(&DEST_CHAIN, &(2 * scale + 1));
+    assert_eq!(
+        env.events().all().filter_by_contract(&client.address),
+        std::vec![InboundTransferLimitUpdated {
+            chain_id: DEST_CHAIN,
+            old_limit: 7 * scale,
+            new_limit: 2 * scale,
+        }
+        .to_xdr(&env, &client.address)]
+    );
 }
 
 /// On a token with at most 8 decimals nothing is trimmed, so a limit reads

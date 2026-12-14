@@ -93,6 +93,47 @@ pub fn emit_threshold_changed(env: &Env, old_threshold: u32, new_threshold: u32)
     ThresholdChanged { old_threshold, new_threshold }.publish(env);
 }
 
+/// Outbound rate limit changed. Both limits are in the token's decimals.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OutboundTransferLimitUpdated {
+    pub old_limit: i128,
+    pub new_limit: i128,
+}
+
+pub fn emit_outbound_transfer_limit_updated(env: &Env, old_limit: i128, new_limit: i128) {
+    OutboundTransferLimitUpdated {
+        old_limit,
+        new_limit,
+    }
+    .publish(env);
+}
+
+/// Inbound rate limit for a peer chain changed. Both limits are in the
+/// token's decimals.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InboundTransferLimitUpdated {
+    #[topic]
+    pub chain_id: u32,
+    pub old_limit: i128,
+    pub new_limit: i128,
+}
+
+pub fn emit_inbound_transfer_limit_updated(
+    env: &Env,
+    chain_id: u32,
+    old_limit: i128,
+    new_limit: i128,
+) {
+    InboundTransferLimitUpdated {
+        chain_id,
+        old_limit,
+        new_limit,
+    }
+    .publish(env);
+}
+
 /// New transceiver registered with the manager.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]

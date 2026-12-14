@@ -5,7 +5,7 @@ mod common;
 mod transceiver;
 
 use common::setup_manager;
-use soroban_ntt_client::{Mode, NttManagerError, PeerUpdated};
+use soroban_ntt_client::{InboundTransferLimitUpdated, Mode, NttManagerError, PeerUpdated};
 use soroban_sdk::{
     testutils::{Address as _, Events as _},
     token::StellarAssetClient,
@@ -48,8 +48,9 @@ fn set_peer_rejects_invalid_params() {
     );
 }
 
-/// Registering a peer stores it and emits `PeerUpdated` (old fields zeroed);
-/// overwriting an existing peer reports its previous address and decimals.
+/// Registering a peer stores it and emits `InboundTransferLimitUpdated` and
+/// `PeerUpdated` (old fields zeroed); overwriting an existing peer reports its
+/// previous limit, address and decimals.
 #[test]
 fn set_peer_registers_and_reports_previous() {
     let env = Env::default();
@@ -60,31 +61,47 @@ fn set_peer_registers_and_reports_previous() {
     client.set_peer(&DEST_CHAIN, &peer, &7, &u64::MAX.into());
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
-        std::vec![PeerUpdated {
-            chain_id: DEST_CHAIN,
-            old_peer_contract: BytesN::from_array(&env, &[0u8; 32]),
-            old_peer_decimals: 0,
-            peer_contract: peer.clone(),
-            peer_decimals: 7,
-        }
-        .to_xdr(&env, &client.address)]
+        std::vec![
+            InboundTransferLimitUpdated {
+                chain_id: DEST_CHAIN,
+                old_limit: 0,
+                new_limit: u64::MAX.into(),
+            }
+            .to_xdr(&env, &client.address),
+            PeerUpdated {
+                chain_id: DEST_CHAIN,
+                old_peer_contract: BytesN::from_array(&env, &[0u8; 32]),
+                old_peer_decimals: 0,
+                peer_contract: peer.clone(),
+                peer_decimals: 7,
+            }
+            .to_xdr(&env, &client.address),
+        ]
     );
     let stored = client.get_peer(&DEST_CHAIN).unwrap();
     assert_eq!(stored.address, peer);
     assert_eq!(stored.token_decimals, 7);
 
     let new_peer = BytesN::from_array(&env, &[0xBB; 32]);
-    client.set_peer(&DEST_CHAIN, &new_peer, &9, &u64::MAX.into());
+    client.set_peer(&DEST_CHAIN, &new_peer, &9, &1000);
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
-        std::vec![PeerUpdated {
-            chain_id: DEST_CHAIN,
-            old_peer_contract: peer,
-            old_peer_decimals: 7,
-            peer_contract: new_peer,
-            peer_decimals: 9,
-        }
-        .to_xdr(&env, &client.address)]
+        std::vec![
+            InboundTransferLimitUpdated {
+                chain_id: DEST_CHAIN,
+                old_limit: u64::MAX.into(),
+                new_limit: 1000,
+            }
+            .to_xdr(&env, &client.address),
+            PeerUpdated {
+                chain_id: DEST_CHAIN,
+                old_peer_contract: peer,
+                old_peer_decimals: 7,
+                peer_contract: new_peer,
+                peer_decimals: 9,
+            }
+            .to_xdr(&env, &client.address),
+        ]
     );
 }
 
