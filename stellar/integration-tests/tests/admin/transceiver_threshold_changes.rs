@@ -23,7 +23,7 @@ fn setup() -> Fixture {
     stack.register_transceiver(&ctx);
     let transceiver_two = stack.deploy_extra_transceiver(&ctx);
     stack.register_transceiver_addr(&ctx, &transceiver_two);
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX.into());
     stack.set_transceiver_peer(&ctx, &transceiver_two, PEER_CHAIN, &PEER_ADDR);
 
     let recipient_addr = ctx.setup_identity("recipient_thresh");

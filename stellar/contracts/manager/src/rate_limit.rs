@@ -1,3 +1,4 @@
+use soroban_ntt_client::{NttManagerError, TrimmedAmount};
 use soroban_sdk::{contracttype, Env};
 
 use crate::storage::InstanceStorage;
@@ -39,4 +40,25 @@ pub fn refill_outbound(env: &Env, amount: u64) {
     let duration = storage.rate_limit_duration();
     rate_limit.refill(amount, env, duration);
     storage.set_outbound_rate_limit(&rate_limit);
+}
+
+/// Converts a limit in token units into the `min(8, decimals)` units the rate
+/// limiter keeps, rounding down as EVM does.
+///
+/// Returns `InvalidLimit` if `limit` is negative or does not fit a `u64` once
+/// trimmed.
+pub fn trim_limit(limit: i128, decimals: u8) -> Result<u64, NttManagerError> {
+    u128::try_from(limit)
+        .ok()
+        .and_then(|limit| TrimmedAmount::trim(limit, decimals, decimals).ok())
+        .map(|(trimmed, _)| trimmed.amount)
+        .ok_or(NttManagerError::InvalidLimit)
+}
+
+/// Expands a rate-limiter value back into token units.
+///
+/// Returns `AmountOverflow` if the result does not fit an `i128`.
+pub fn untrim_limit(value: u64, decimals: u8) -> Result<i128, NttManagerError> {
+    let trimmed = TrimmedAmount::new(value, TrimmedAmount::MAX_DECIMALS.min(decimals))?;
+    i128::try_from(trimmed.untrim(decimals)).map_err(|_| NttManagerError::AmountOverflow)
 }

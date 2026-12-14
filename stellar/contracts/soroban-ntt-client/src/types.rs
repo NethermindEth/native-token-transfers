@@ -34,7 +34,9 @@ pub struct NttManagerPeer {
     pub address: BytesN<32>,
     /// Token decimals on the peer chain (1-18). Used for amount normalization.
     pub token_decimals: u32,
-    /// Rate limiter for inbound transfers from this chain.
+    /// Rate limiter for inbound transfers from this chain, in
+    /// `min(8, token decimals)` units. `get_inbound_limit` and
+    /// `get_inbound_capacity` report it in token units.
     pub inbound_rate_limit: RateLimitParams,
 }
 

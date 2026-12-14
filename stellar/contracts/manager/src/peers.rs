@@ -8,9 +8,10 @@ use soroban_ntt_client::{emit_peer_updated, is_zero_bytes32, NttManagerError, Ra
 use soroban_sdk::{BytesN, Env};
 
 use crate::{
-    rate_limit::RateLimitResult,
+    rate_limit::{trim_limit, RateLimitResult},
     state::NttManagerPeer,
     storage::{InstanceStorage, PeerEntry},
+    token_ops::get_token_decimals,
 };
 
 /// Retrieves peer configuration for a given chain.
@@ -24,19 +25,21 @@ pub fn get_peer(env: &Env, chain_id: u32) -> Option<NttManagerPeer> {
 ///
 /// If the peer already exists, updates its address, decimals, and adjusts the
 /// rate limit proportionally. New peers start with full inbound capacity.
+/// `inbound_limit` is in token units.
 ///
 /// # Errors
 /// - `InvalidPeerChainIdZero` if chain_id is 0
 /// - `InvalidPeerSameChainId` if chain_id matches this contract's chain
 /// - `InvalidPeerZeroAddress` if address is all zeros
 /// - `InvalidPeerDecimals` if decimals is 0 or exceeds 18
+/// - `InvalidLimit` if `inbound_limit` is negative or too large once trimmed
 /// - `NotInitialized` if the contract hasn't been initialized
 pub fn set_peer(
     env: &Env,
     chain_id: u32,
     address: BytesN<32>,
     token_decimals: u32,
-    inbound_limit: u64,
+    inbound_limit: i128,
 ) -> Result<(), NttManagerError> {
     if chain_id == 0 {
         return Err(NttManagerError::InvalidPeerChainIdZero);
@@ -57,6 +60,7 @@ pub fn set_peer(
         return Err(NttManagerError::InvalidPeerDecimals);
     }
 
+    let inbound_limit = trim_limit(inbound_limit, get_token_decimals(env)?)?;
     let entry = PeerEntry::new(env, chain_id);
     let duration = storage.rate_limit_duration();
 
@@ -87,15 +91,17 @@ pub fn set_peer(
     Ok(())
 }
 
-/// Updates the inbound rate limit for an existing peer.
+/// Updates the inbound rate limit for an existing peer, given in token units.
 ///
 /// Adjusts capacity proportionally when changing the limit.
 ///
 /// # Errors
 /// - `PeerNotFound` if no peer is registered for the chain ID
-pub fn set_inbound_limit(env: &Env, chain_id: u32, limit: u64) -> Result<(), NttManagerError> {
+/// - `InvalidLimit` if `limit` is negative or too large once trimmed
+pub fn set_inbound_limit(env: &Env, chain_id: u32, limit: i128) -> Result<(), NttManagerError> {
     let entry = PeerEntry::new(env, chain_id);
     let mut peer = entry.get_or_err()?;
+    let limit = trim_limit(limit, get_token_decimals(env)?)?;
     let duration = InstanceStorage::new(env).rate_limit_duration();
     peer.inbound_rate_limit.set_limit(limit, env, duration);
     entry.set(&peer);

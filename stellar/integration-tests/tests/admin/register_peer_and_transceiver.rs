@@ -6,7 +6,7 @@ use integration_tests::TestContext;
 
 use crate::common::{PEER_ADDR, PEER_CHAIN, PEER_DECIMALS};
 
-const PEER_INBOUND_LIMIT: u64 = 1_000_000_000;
+const PEER_INBOUND_LIMIT: i128 = 1_000_000_000;
 
 struct Fixture {
     ctx: TestContext,

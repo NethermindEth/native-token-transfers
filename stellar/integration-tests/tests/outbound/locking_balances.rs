@@ -28,7 +28,7 @@ fn setup() -> Fixture {
         },
     );
     stack.register_transceiver(&ctx);
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX.into());
     Fixture { ctx, stack }
 }
 

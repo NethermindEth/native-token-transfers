@@ -28,9 +28,8 @@ fn constructor_stores_config() {
     // 3600 differs from the 86400 storage default, proving it is taken from the arg.
     assert_eq!(client.get_rate_limit_duration(), 3600);
 
-    let params = client.get_outbound_limit_params();
-    assert_eq!(params.limit, 1000);
-    assert_eq!(params.current_capacity, 1000);
+    assert_eq!(client.get_outbound_limit(), 1000);
+    assert_eq!(client.get_outbound_capacity(), 1000);
 }
 
 /// A zero chain id is never a valid Wormhole identity; the constructor rejects it

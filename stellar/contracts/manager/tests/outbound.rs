@@ -37,11 +37,16 @@ const RECIPIENT: [u8; 32] = [0x22; 32];
 fn outbound_setup<'a>(
     env: &Env,
     mode: Mode,
-    outbound_limit: u64,
+    outbound_limit: i128,
 ) -> (Address, ManagerContractClient<'a>, Address, Address, Address) {
     let (owner, token, client) = setup_manager(env, mode, OUR_CHAIN, outbound_limit, 3600);
     let transceiver = add_transceiver(env, &client, 0, false);
-    client.set_peer(&DEST_CHAIN, &BytesN::from_array(env, &PEER_MANAGER), &7, &u64::MAX);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(env, &PEER_MANAGER),
+        &7,
+        &u64::MAX.into(),
+    );
     let sender = Address::generate(env);
     StellarAssetClient::new(env, &token).mint(&sender, &1000);
     (owner, client, token, transceiver, sender)
@@ -54,7 +59,8 @@ fn outbound_setup<'a>(
 fn transfer_locks_tokens_and_dispatches() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, client, token, transceiver, sender) = outbound_setup(&env, Mode::Locking, u64::MAX);
+    let (_, client, token, transceiver, sender) =
+        outbound_setup(&env, Mode::Locking, u64::MAX.into());
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
     let result = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &false);
@@ -97,7 +103,7 @@ fn transfer_locks_tokens_and_dispatches() {
 fn transfer_with_payload_dispatches_additional_payload() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, client, _, transceiver, sender) = outbound_setup(&env, Mode::Locking, u64::MAX);
+    let (_, client, _, transceiver, sender) = outbound_setup(&env, Mode::Locking, u64::MAX.into());
     let recipient = BytesN::from_array(&env, &RECIPIENT);
     let payload = Bytes::from_array(&env, &[0xDE, 0xAD, 0xBE, 0xEF]);
 
@@ -114,7 +120,7 @@ fn transfer_with_payload_dispatches_additional_payload() {
 fn transfer_with_empty_payload_sends_no_payload() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, client, _, transceiver, sender) = outbound_setup(&env, Mode::Locking, u64::MAX);
+    let (_, client, _, transceiver, sender) = outbound_setup(&env, Mode::Locking, u64::MAX.into());
     let recipient = BytesN::from_array(&env, &RECIPIENT);
     let payload = Bytes::new(&env);
 
@@ -133,7 +139,8 @@ fn transfer_with_empty_payload_sends_no_payload() {
 fn transfer_burns_supply_and_dispatches() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, client, token, transceiver, sender) = outbound_setup(&env, Mode::Burning, u64::MAX);
+    let (_, client, token, transceiver, sender) =
+        outbound_setup(&env, Mode::Burning, u64::MAX.into());
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
     let result = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &false);
@@ -151,7 +158,7 @@ fn transfer_burns_supply_and_dispatches() {
 fn transfer_rejects_invalid_inputs() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let sender = Address::generate(&env);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
     let zero = BytesN::from_array(&env, &[0u8; 32]);
@@ -176,8 +183,13 @@ fn transfer_rejects_invalid_inputs() {
 fn transfer_requires_enabled_transceiver() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
-    client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &PEER_MANAGER), &7, &u64::MAX);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &PEER_MANAGER),
+        &7,
+        &u64::MAX.into(),
+    );
     let sender = Address::generate(&env);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
@@ -193,10 +205,15 @@ fn transfer_requires_enabled_transceiver() {
 fn transfer_propagates_transceiver_send_failure() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, token, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, token, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let failing = env.register(MockTransceiver, (0i128, false, true));
     client.set_transceiver(&failing);
-    client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &PEER_MANAGER), &7, &u64::MAX);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &PEER_MANAGER),
+        &7,
+        &u64::MAX.into(),
+    );
     let sender = Address::generate(&env);
     StellarAssetClient::new(&env, &token).mint(&sender, &1000);
     let recipient = BytesN::from_array(&env, &RECIPIENT);
@@ -256,10 +273,21 @@ fn locking_rejects_fee_on_transfer_token() {
     let env = Env::default();
     env.mock_all_auths();
     let token = env.register(FeeToken, ());
-    let (_, client) =
-        setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    let (_, client) = setup_manager_with_token(
+        &env,
+        Mode::Locking,
+        OUR_CHAIN,
+        u64::MAX.into(),
+        3600,
+        &token,
+    );
     let transceiver = add_transceiver(&env, &client, 0, false);
-    client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &PEER_MANAGER), &7, &u64::MAX);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &PEER_MANAGER),
+        &7,
+        &u64::MAX.into(),
+    );
     let sender = Address::generate(&env);
     let token = FeeTokenClient::new(&env, &token);
     token.mint(&sender, &100_000);
@@ -477,7 +505,7 @@ fn cancel_queued_transfer_blocked_when_paused() {
 fn transfer_pays_transceiver_fees() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, client, _, _, sender) = outbound_setup(&env, Mode::Locking, u64::MAX);
+    let (_, client, _, _, sender) = outbound_setup(&env, Mode::Locking, u64::MAX.into());
     let first = add_transceiver(&env, &client, 100, false);
     let second = add_transceiver(&env, &client, 50, false);
     let xlm = env.register_at(&native_token(&env), MockToken, (7u32,));
@@ -551,7 +579,7 @@ fn complete_queued_transfer_charges_payer() {
 fn repeated_transfers_produce_distinct_digests() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, client, _, _, sender) = outbound_setup(&env, Mode::Locking, u64::MAX);
+    let (_, client, _, _, sender) = outbound_setup(&env, Mode::Locking, u64::MAX.into());
     let recipient = BytesN::from_array(&env, &RECIPIENT);
 
     let first = client.transfer(&sender, &100, &DEST_CHAIN, &recipient, &false);

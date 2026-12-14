@@ -1,12 +1,15 @@
 use soroban_sdk::{contractclient, contracttype, Address, BytesN, Env};
 
-use crate::types::{InboundQueuedTransfer, OutboundQueuedTransfer};
+use crate::{
+    types::{InboundQueuedTransfer, OutboundQueuedTransfer},
+    NttManagerError,
+};
 
 /// Token bucket rate limiter for controlling transfer throughput.
 ///
 /// Capacity refills linearly over the configured duration. For example,
 /// with `limit=1000` and `duration=86400` (24h), capacity refills at
-/// ~0.0116 tokens per second.
+/// ~0.0116 tokens per second. Amounts are in `min(8, token decimals)` units.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[contracttype]
 pub struct RateLimitParams {
@@ -101,14 +104,16 @@ impl RateLimitParams {
 /// binding for callers that need to drive these queries.
 #[contractclient(name = "RateLimiterClient")]
 pub trait RateLimiterInterface {
-    /// Returns the outbound rate limit parameters.
-    fn get_outbound_limit_params(env: Env) -> RateLimitParams;
-    /// Returns the current outbound capacity after time-based refill.
-    fn get_outbound_capacity(env: Env) -> u64;
-    /// Returns the current inbound capacity for `chain_id`, if that peer exists.
-    fn get_inbound_capacity(env: Env, chain_id: u32) -> Option<u64>;
-    /// Returns the inbound rate limit parameters for `chain_id`, if that peer exists.
-    fn get_inbound_limit_params(env: Env, chain_id: u32) -> Option<RateLimitParams>;
+    /// Returns the outbound rate limit in token units.
+    fn get_outbound_limit(env: Env) -> Result<i128, NttManagerError>;
+    /// Returns the current outbound capacity in token units, after time-based refill.
+    fn get_outbound_capacity(env: Env) -> Result<i128, NttManagerError>;
+    /// Returns the current inbound capacity for `chain_id` in token units, if
+    /// that peer exists.
+    fn get_inbound_capacity(env: Env, chain_id: u32) -> Result<Option<i128>, NttManagerError>;
+    /// Returns the inbound rate limit for `chain_id` in token units, if that
+    /// peer exists.
+    fn get_inbound_limit(env: Env, chain_id: u32) -> Result<Option<i128>, NttManagerError>;
     /// Returns `sender`'s queued outbound transfer under `id`, if present.
     fn get_outbound_queue_item(
         env: Env,

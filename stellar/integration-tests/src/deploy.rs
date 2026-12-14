@@ -81,7 +81,7 @@ impl Manager {
         token: &str,
         mode: Mode,
         chain_id: u32,
-        outbound_limit: u64,
+        outbound_limit: i128,
         rate_limit_duration: u64,
         wormhole_core: &str,
     ) -> String {
@@ -134,7 +134,7 @@ pub struct StackOptions {
     /// Decimals for the mock token in Burning mode; ignored in Locking
     /// mode (which uses the native SAC, fixed at 7 decimals).
     pub token_decimals: u32,
-    pub outbound_limit: u64,
+    pub outbound_limit: i128,
     pub rate_limit_duration: u64,
 }
 
@@ -146,7 +146,7 @@ impl Default for StackOptions {
         Self {
             mode: Mode::Burning,
             token_decimals: 7,
-            outbound_limit: u64::MAX,
+            outbound_limit: u64::MAX.into(),
             rate_limit_duration: 1,
         }
     }
@@ -215,7 +215,7 @@ impl Stack {
         chain_id: u32,
         peer_addr: &[u8; 32],
         peer_decimals: u32,
-        inbound_limit: u64,
+        inbound_limit: i128,
     ) {
         let peer_hex = hex::encode(peer_addr);
         let chain_id_s = chain_id.to_string();
@@ -465,7 +465,7 @@ impl Stack {
     }
 
     /// Sets the manager's outbound rate-limit capacity. Owner-only.
-    pub fn set_outbound_limit(&self, source: &str, limit: u64) {
+    pub fn set_outbound_limit(&self, source: &str, limit: i128) {
         let limit_s = limit.to_string();
         cli::invoke(
             source,
@@ -480,7 +480,7 @@ impl Stack {
     pub fn try_set_outbound_limit(
         &self,
         source: &str,
-        limit: u64,
+        limit: i128,
     ) -> Result<Value, cli::CliError> {
         let limit_s = limit.to_string();
         cli::try_invoke(

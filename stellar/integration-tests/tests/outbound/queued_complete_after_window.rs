@@ -6,7 +6,7 @@ use integration_tests::TestContext;
 use crate::common::{complete_after_window, DUMMY_RECIPIENT, EVENT_TIMEOUT, PEER_ADDR, PEER_CHAIN};
 
 const SUPPLY: i128 = 1_000;
-const OUTBOUND_LIMIT: u64 = 100;
+const OUTBOUND_LIMIT: i128 = 100;
 const RATE_LIMIT_DURATION: u64 = 60;
 const PRIMER_AMOUNT: i128 = 50;
 const QUEUED_AMOUNT: i128 = 75;
@@ -28,7 +28,7 @@ fn setup() -> Fixture {
         },
     );
     stack.register_transceiver(&ctx);
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX.into());
     stack.mint_to(&ctx, &ctx.admin_address, SUPPLY);
     Fixture { ctx, stack }
 }

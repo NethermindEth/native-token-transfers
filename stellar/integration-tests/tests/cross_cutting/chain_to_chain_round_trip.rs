@@ -30,7 +30,7 @@ fn setup() -> Fixture {
         },
     );
     stack.register_transceiver(&ctx);
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX.into());
     let recipient_addr = ctx.setup_identity("c2c_recipient");
     let recipient_bytes32 = stellar_addr_to_hash(&recipient_addr);
     stack.record_address(&ctx, &recipient_addr);

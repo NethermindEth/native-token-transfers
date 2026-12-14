@@ -117,6 +117,9 @@ pub enum NttManagerError {
     TransferNotApproved = 84,
     /// Ownership cannot be renounced; it can only be transferred.
     CannotRenounceOwnership = 85,
+    /// A rate limit is negative, or does not fit a `u64` once trimmed to
+    /// `min(8, token decimals)`.
+    InvalidLimit = 86,
 }
 
 /// Errors returned by the Wormhole Transceiver contract.

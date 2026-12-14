@@ -147,6 +147,7 @@ export type NttManagerPeer = {
   /** The peer manager's 32-byte wire address, not a StrKey. */
   address: Uint8Array;
   tokenDecimals: number;
+  /** In `min(8, decimals)` units; `getInboundLimit` reads it in token units. */
   inboundRateLimit: RateLimitParams;
 };
 

@@ -19,7 +19,7 @@ fn setup() -> Fixture {
     let ctx = TestContext::from_env();
     let stack = Stack::deploy(&ctx, &StackOptions::default());
     stack.register_transceiver(&ctx);
-    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX);
+    stack.register_peer(&ctx, PEER_CHAIN, &PEER_ADDR, 8, u64::MAX.into());
     let rogue_addr = ctx.setup_identity("rogue_tcv");
     let recipient_addr = ctx.setup_identity("recipient_ut");
     let recipient_bytes32 = stellar_addr_to_hash(&recipient_addr);

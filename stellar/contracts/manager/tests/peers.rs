@@ -22,28 +22,28 @@ const DEST_CHAIN: u32 = 6;
 fn set_peer_rejects_invalid_params() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let peer = BytesN::from_array(&env, &[0xAA; 32]);
     let zeros = BytesN::from_array(&env, &[0u8; 32]);
 
     assert_eq!(
-        client.try_set_peer(&0, &peer, &7, &u64::MAX),
+        client.try_set_peer(&0, &peer, &7, &u64::MAX.into()),
         Err(Ok(NttManagerError::InvalidPeerChainIdZero))
     );
     assert_eq!(
-        client.try_set_peer(&OUR_CHAIN, &peer, &7, &u64::MAX),
+        client.try_set_peer(&OUR_CHAIN, &peer, &7, &u64::MAX.into()),
         Err(Ok(NttManagerError::InvalidPeerSameChainId))
     );
     assert_eq!(
-        client.try_set_peer(&DEST_CHAIN, &zeros, &7, &u64::MAX),
+        client.try_set_peer(&DEST_CHAIN, &zeros, &7, &u64::MAX.into()),
         Err(Ok(NttManagerError::InvalidPeerZeroAddress))
     );
     assert_eq!(
-        client.try_set_peer(&DEST_CHAIN, &peer, &0, &u64::MAX),
+        client.try_set_peer(&DEST_CHAIN, &peer, &0, &u64::MAX.into()),
         Err(Ok(NttManagerError::InvalidPeerDecimals))
     );
     assert_eq!(
-        client.try_set_peer(&DEST_CHAIN, &peer, &19, &u64::MAX),
+        client.try_set_peer(&DEST_CHAIN, &peer, &19, &u64::MAX.into()),
         Err(Ok(NttManagerError::InvalidPeerDecimals))
     );
 }
@@ -54,10 +54,10 @@ fn set_peer_rejects_invalid_params() {
 fn set_peer_registers_and_reports_previous() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     let peer = BytesN::from_array(&env, &[0xAA; 32]);
 
-    client.set_peer(&DEST_CHAIN, &peer, &7, &u64::MAX);
+    client.set_peer(&DEST_CHAIN, &peer, &7, &u64::MAX.into());
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
         std::vec![PeerUpdated {
@@ -74,7 +74,7 @@ fn set_peer_registers_and_reports_previous() {
     assert_eq!(stored.token_decimals, 7);
 
     let new_peer = BytesN::from_array(&env, &[0xBB; 32]);
-    client.set_peer(&DEST_CHAIN, &new_peer, &9, &u64::MAX);
+    client.set_peer(&DEST_CHAIN, &new_peer, &9, &u64::MAX.into());
     assert_eq!(
         env.events().all().filter_by_contract(&client.address),
         std::vec![PeerUpdated {
@@ -97,7 +97,12 @@ fn set_outbound_limit_preserves_consumed_capacity() {
     env.mock_all_auths();
     let (_, token, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, 1000, 3600);
     add_transceiver(&env, &client, 0, false);
-    client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &[0xAA; 32]), &7, &u64::MAX);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &[0xAA; 32]),
+        &7,
+        &u64::MAX.into(),
+    );
     let sender = Address::generate(&env);
     StellarAssetClient::new(&env, &token).mint(&sender, &1000);
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
@@ -118,7 +123,7 @@ fn set_outbound_limit_preserves_consumed_capacity() {
 fn set_inbound_limit_updates_peer_or_errors() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
 
     assert_eq!(
         client.try_set_inbound_limit(&DEST_CHAIN, &500),
@@ -126,8 +131,8 @@ fn set_inbound_limit_updates_peer_or_errors() {
     );
 
     client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &[0xAA; 32]), &7, &1000);
-    assert_eq!(client.get_inbound_limit_params(&DEST_CHAIN).unwrap().limit, 1000);
+    assert_eq!(client.get_inbound_limit(&DEST_CHAIN), Some(1000));
 
     client.set_inbound_limit(&DEST_CHAIN, &500);
-    assert_eq!(client.get_inbound_limit_params(&DEST_CHAIN).unwrap().limit, 500);
+    assert_eq!(client.get_inbound_limit(&DEST_CHAIN), Some(500));
 }

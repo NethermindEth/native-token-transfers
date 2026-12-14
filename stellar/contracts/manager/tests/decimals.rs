@@ -28,8 +28,14 @@ const DEST_CHAIN: u32 = 6;
 fn token_decimals_reads_token_live() {
     let env = Env::default();
     let token = env.register(MockToken, (7u32,));
-    let (_, client) =
-        setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    let (_, client) = setup_manager_with_token(
+        &env,
+        Mode::Locking,
+        OUR_CHAIN,
+        u64::MAX.into(),
+        3600,
+        &token,
+    );
 
     env.as_contract(&token, || {
         env.storage().instance().set(&symbol_short!("dec"), &9u32)
@@ -47,12 +53,18 @@ fn transfer_retains_sub_precision_dust() {
     let env = Env::default();
     env.mock_all_auths();
     let token = env.register(MockToken, (18u32,));
-    let (_, client) = setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    let scale = 10_000_000_000i128; // 10^(18 - 8)
+    let limit = i128::from(u64::MAX) * scale;
+    let (_, client) = setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, limit, 3600, &token);
     let transceiver = add_transceiver(&env, &client, 0, false);
-    client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &[0xAA; 32]), &8, &u64::MAX);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &[0xAA; 32]),
+        &8,
+        &limit,
+    );
     let sender = Address::generate(&env);
 
-    let scale = 10_000_000_000i128; // 10^(18 - 8)
     let amount = 250 * scale + 42; // 42 is below the trim precision -> dust
     MockTokenClient::new(&env, &token).mint(&sender, &amount);
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
@@ -62,7 +74,10 @@ fn transfer_retains_sub_precision_dust() {
     let mock = MockTokenClient::new(&env, &token);
     assert_eq!(mock.balance(&sender), 42); // dust retained
     assert_eq!(mock.balance(&client.address), 250 * scale); // only the trimmed amount is locked
-    assert_eq!(client.get_outbound_capacity(), u64::MAX - 250); // rate-limited at 8 decimals
+    assert_eq!(
+        client.get_outbound_capacity(),
+        i128::from(u64::MAX - 250) * scale // rate-limited at 8 decimals
+    );
 
     let sent = MockTransceiverClient::new(&env, &transceiver).last_sent().unwrap();
     let decoded = NttManagerMessage::from_bytes(&env, &sent.manager_payload).unwrap();
@@ -75,9 +90,14 @@ fn transfer_retains_sub_precision_dust() {
 fn transfer_rejects_amount_overflow() {
     let env = Env::default();
     env.mock_all_auths();
-    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600);
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, u64::MAX.into(), 3600);
     add_transceiver(&env, &client, 0, false);
-    client.set_peer(&DEST_CHAIN, &BytesN::from_array(&env, &[0xAA; 32]), &1, &u64::MAX);
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &[0xAA; 32]),
+        &1,
+        &u64::MAX.into(),
+    );
     let sender = Address::generate(&env);
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
 
@@ -113,7 +133,7 @@ fn transfer_rejects_amount_that_trims_to_zero() {
         &DEST_CHAIN,
         &BytesN::from_array(&env, &[0xAA; 32]),
         &6,
-        &u64::MAX,
+        &u64::MAX.into(),
     );
     let sender = Address::generate(&env);
     let recipient = BytesN::from_array(&env, &[0x22; 32]);
@@ -130,7 +150,14 @@ fn transfer_rejects_amount_that_trims_to_zero() {
 fn constructor_rejects_token_decimals_above_u8() {
     let env = Env::default();
     let token = env.register(MockToken, (256u32,));
-    setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    setup_manager_with_token(
+        &env,
+        Mode::Locking,
+        OUR_CHAIN,
+        u64::MAX.into(),
+        3600,
+        &token,
+    );
 }
 
 /// The token's decimals are checked on every read: 256, which a `u8` cast
@@ -141,14 +168,20 @@ fn transfer_rejects_token_decimals_changed_above_u8() {
     let env = Env::default();
     env.mock_all_auths();
     let token = env.register(MockToken, (7u32,));
-    let (_, client) =
-        setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, u64::MAX, 3600, &token);
+    let (_, client) = setup_manager_with_token(
+        &env,
+        Mode::Locking,
+        OUR_CHAIN,
+        u64::MAX.into(),
+        3600,
+        &token,
+    );
     add_transceiver(&env, &client, 0, false);
     client.set_peer(
         &DEST_CHAIN,
         &BytesN::from_array(&env, &[0xAA; 32]),
         &8,
-        &u64::MAX,
+        &u64::MAX.into(),
     );
     let sender = Address::generate(&env);
     MockTokenClient::new(&env, &token).mint(&sender, &5);
@@ -177,15 +210,14 @@ fn queued_transfer_events_use_token_decimals() {
     let env = Env::default();
     env.mock_all_auths();
     let token = env.register(MockToken, (18u32,));
-    // An outbound limit of 10 tokens at 8 decimals.
-    let (_, client) =
-        setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, 1_000_000_000, 3600, &token);
+    let limit = 10 * 10i128.pow(18);
+    let (_, client) = setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, limit, 3600, &token);
     add_transceiver(&env, &client, 0, false);
     client.set_peer(
         &DEST_CHAIN,
         &BytesN::from_array(&env, &[0xAA; 32]),
         &6,
-        &u64::MAX,
+        &u64::MAX.into(),
     );
     let sender = Address::generate(&env);
     let amount = 100 * 10i128.pow(18);
@@ -200,7 +232,7 @@ fn queued_transfer_events_use_token_decimals() {
                 sender: sender.clone(),
                 sequence: queued.sequence,
                 amount,
-                current_capacity: 10 * 10i128.pow(18),
+                current_capacity: limit,
             }
             .to_xdr(&env, &client.address),
             OutboundTransferQueued {
@@ -243,4 +275,88 @@ fn queued_transfer_events_use_token_decimals() {
         }
         .to_xdr(&env, &client.address)]
     );
+}
+
+/// Limits are given and reported in token units and trimmed to 8 decimals on
+/// chain, rounding down: on an 18-decimal token the stored limit is
+/// `150_000_000` and the trailing unit is dropped.
+#[test]
+fn limits_are_trimmed_with_token_decimals() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env.register(MockToken, (18u32,));
+    let (_, client) = setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, 0, 3600, &token);
+    let limit = 1_500_000_000_000_000_001;
+    let expected = 1_500_000_000_000_000_000;
+
+    client.set_outbound_limit(&limit);
+    assert_eq!(client.get_outbound_limit(), expected);
+    assert_eq!(client.get_outbound_capacity(), expected);
+
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &[0xAA; 32]),
+        &8,
+        &limit,
+    );
+    let peer = client.get_peer(&DEST_CHAIN).unwrap();
+    assert_eq!(peer.inbound_rate_limit.limit, 150_000_000);
+    assert_eq!(client.get_inbound_limit(&DEST_CHAIN), Some(expected));
+    assert_eq!(client.get_inbound_capacity(&DEST_CHAIN), Some(expected));
+}
+
+/// On a token with at most 8 decimals nothing is trimmed, so a limit reads
+/// back exactly.
+#[test]
+fn limits_round_trip_on_seven_decimal_token() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let (_, _, client) = setup_manager(&env, Mode::Locking, OUR_CHAIN, 1_234_567, 3600);
+    assert_eq!(client.get_outbound_limit(), 1_234_567);
+
+    client.set_peer(
+        &DEST_CHAIN,
+        &BytesN::from_array(&env, &[0xAA; 32]),
+        &7,
+        &7_654_321,
+    );
+    client.set_inbound_limit(&DEST_CHAIN, &7_654_323);
+    assert_eq!(client.get_inbound_limit(&DEST_CHAIN), Some(7_654_323));
+}
+
+/// A negative limit, or one that does not fit a `u64` once trimmed, fails
+/// with `InvalidLimit` on every setter.
+#[test]
+fn limits_reject_negative_and_overflowing_values() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let token = env.register(MockToken, (18u32,));
+    let (_, client) = setup_manager_with_token(&env, Mode::Locking, OUR_CHAIN, 0, 3600, &token);
+    let peer = BytesN::from_array(&env, &[0xAA; 32]);
+    client.set_peer(&DEST_CHAIN, &peer, &8, &0);
+    // Trims to `u64::MAX + 1` at 8 decimals.
+    let overflow = (i128::from(u64::MAX) + 1) * 10_000_000_000;
+
+    for limit in [-1, overflow] {
+        assert_eq!(
+            client.try_set_outbound_limit(&limit),
+            Err(Ok(NttManagerError::InvalidLimit))
+        );
+        assert_eq!(
+            client.try_set_peer(&DEST_CHAIN, &peer, &8, &limit),
+            Err(Ok(NttManagerError::InvalidLimit))
+        );
+        assert_eq!(
+            client.try_set_inbound_limit(&DEST_CHAIN, &limit),
+            Err(Ok(NttManagerError::InvalidLimit))
+        );
+    }
+}
+
+/// A negative outbound limit fails the deploy with `InvalidLimit`.
+#[test]
+#[should_panic(expected = "Error(Contract, #86)")]
+fn constructor_rejects_negative_outbound_limit() {
+    let env = Env::default();
+    setup_manager(&env, Mode::Locking, OUR_CHAIN, -1, 3600);
 }
