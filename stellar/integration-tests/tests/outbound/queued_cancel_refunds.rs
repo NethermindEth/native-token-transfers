@@ -46,12 +46,14 @@ fn cancel_queued_outbound_refunds_sender_in_full() {
         queued["queued"].as_bool().unwrap_or(false),
         "transfer over capacity should report queued=true"
     );
+    let id = queued["queue_id"]
+        .as_u64()
+        .expect("queued transfer returns its queue id");
 
     let after_queue = f.stack.token_balance(&f.ctx, &f.ctx.admin_address);
     assert_eq!(after_queue, SUPPLY - QUEUED_AMOUNT);
 
-    // The admin's first queued transfer on this fresh stack takes queue id 0.
-    f.stack.cancel_queued_transfer(&f.ctx, 0);
+    f.stack.cancel_queued_transfer(&f.ctx, id);
 
     let after_cancel = f.stack.token_balance(&f.ctx, &f.ctx.admin_address);
     assert_eq!(
@@ -59,6 +61,6 @@ fn cancel_queued_outbound_refunds_sender_in_full() {
         "cancel must refund the full queued amount"
     );
 
-    let queue_item = f.stack.outbound_queue_item(&f.ctx, 0);
+    let queue_item = f.stack.outbound_queue_item(&f.ctx, id);
     assert!(queue_item.is_null(), "cancelled entry must be removed");
 }

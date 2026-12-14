@@ -109,6 +109,7 @@ impl MockManager {
             sequence: Self::cfg(&env).sequence,
             queued: false,
             digest: BytesN::from_array(&env, &[0u8; 32]),
+            queue_id: None,
         })
     }
 
