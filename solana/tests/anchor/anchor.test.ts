@@ -14,7 +14,10 @@ import {
   serialize,
   serializePayload,
 } from "@wormhole-foundation/sdk";
-import { Ntt } from "@wormhole-foundation/sdk-definitions-ntt";
+import {
+  Ntt,
+  register as registerDefinitionsNtt,
+} from "@wormhole-foundation/sdk-definitions-ntt";
 import * as testing from "@wormhole-foundation/sdk-definitions/testing";
 import {
   SolanaAddress,
@@ -26,7 +29,10 @@ import {
   utils,
 } from "@wormhole-foundation/sdk-solana-core";
 import { IdlVersion, NTT, getTransceiverProgram } from "../../ts/index.js";
-import { SolanaNtt } from "../../ts/sdk/index.js";
+import {
+  SolanaNtt,
+  register as registerSolanaNtt,
+} from "../../ts/sdk/index.js";
 import {
   TestDummyTransferHook,
   TestHelper,
@@ -35,10 +41,17 @@ import {
   assert,
   signSendWait,
 } from "./utils/helpers.js";
+import { fileURLToPath } from "url";
+
+// v5 NTT SDKs require explicit register() calls; auto-registration on import was removed.
+registerDefinitionsNtt();
+registerSolanaNtt();
 
 /**
  * Test Config Constants
  */
+// Native ESM (jest useESM) has no __dirname; derive it from import.meta.url.
+const __dirname = fileURLToPath(new URL(".", import.meta.url));
 const SOLANA_ROOT_DIR = `${__dirname}/../../`;
 const VERSION: IdlVersion = "3.0.0";
 const TOKEN_PROGRAM = spl.TOKEN_2022_PROGRAM_ID;
@@ -101,7 +114,8 @@ const nttTransceivers = {
   wormhole: getTransceiverProgram(
     $.connection,
     WH_TRANSCEIVER_ADDRESS.toBase58(),
-    VERSION
+    VERSION,
+    !SOLANA_WORMHOLE_SHIMS
   ),
 };
 
@@ -246,9 +260,9 @@ describe("example-native-token-transfers", () => {
       const outboxItemInfo = await ntt.program.account.outboxItem.fetch(
         outboxItem.publicKey
       );
-      expect(outboxItemInfo.released.map.bitLength()).toBe(
-        Object.keys(nttTransceivers).length
-      );
+      assert
+        .bn(outboxItemInfo.released.map)
+        .setBits(Object.keys(nttTransceivers).length);
 
       // parse event and instruction data to re-build message
       const [data] = await testWormholePostMessageShim.getMessageData(txId);

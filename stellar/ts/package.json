@@ -1,6 +1,6 @@
 {
   "name": "@wormhole-foundation/sdk-stellar-ntt",
-  "version": "0.5.0",
+  "version": "1.0.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/wormhole-foundation/native-token-transfers.git"
@@ -13,13 +13,12 @@
     "test": "__tests__"
   },
   "license": "Apache-2.0",
-  "main": "./dist/cjs/index.js",
-  "types": "./dist/cjs/index.d.ts",
+  "main": "./dist/esm/index.js",
+  "types": "./dist/esm/index.d.ts",
   "module": "./dist/esm/index.js",
   "description": "NTT SDK for Stellar",
   "files": [
-    "dist/esm",
-    "dist/cjs"
+    "dist/esm"
   ],
   "keywords": [
     "wormhole",
@@ -33,13 +32,13 @@
   },
   "sideEffects": true,
   "scripts": {
-    "build:cjs": "tsc -p ./tsconfig.cjs.json  && echo '{\"type\":\"commonjs\"}' > dist/cjs/package.json",
     "build:esm": "tsc -p ./tsconfig.esm.json",
-    "build": "npm run build:esm && npm run build:cjs",
-    "rebuild": "npm run clean && npm run build",
+    "build": "bun run build:esm",
+    "rebuild": "bun run clean && bun run build",
     "clean": "rm -rf ./dist",
     "test": "NODE_OPTIONS=--experimental-vm-modules jest --config ./jest.config.ts",
-    "test:localnet": "NODE_OPTIONS=--experimental-vm-modules jest --config ./jest.localnet.config.ts"
+    "test:localnet": "NODE_OPTIONS=--experimental-vm-modules jest --config ./jest.localnet.config.ts",
+    "prettier": "prettier --write ./src ./__tests__"
   },
   "dependencies": {
     "@wormhole-foundation/sdk-definitions-ntt": "1.0.0"
@@ -47,26 +46,21 @@
   "type": "module",
   "exports": {
     ".": {
-      "import": {
-        "types": "./dist/esm/index.d.ts",
-        "default": "./dist/esm/index.js"
-      },
-      "require": {
-        "types": "./dist/cjs/index.d.ts",
-        "default": "./dist/cjs/index.js"
-      }
+      "types": "./dist/esm/index.d.ts",
+      "import": "./dist/esm/index.js",
+      "default": "./dist/esm/index.js"
     }
   },
   "peerDependencies": {
     "@stellar/stellar-sdk": "^14.3.1",
-    "@wormhole-foundation/sdk-base": "^4.7.0",
-    "@wormhole-foundation/sdk-definitions": "^4.7.0",
-    "@wormhole-foundation/sdk-stellar": "^4.7.0",
-    "@wormhole-foundation/sdk-stellar-core": "^4.7.0"
+    "@wormhole-foundation/sdk-base": "6.2.0",
+    "@wormhole-foundation/sdk-definitions": "6.2.0",
+    "@wormhole-foundation/sdk-stellar": "6.2.0",
+    "@wormhole-foundation/sdk-stellar-core": "6.2.0"
   },
   "devDependencies": {
     "@stellar/stellar-sdk": "^14.3.1",
-    "@wormhole-foundation/sdk-stellar": "file:../../../wormhole-sdk-ts/platforms/stellar",
-    "@wormhole-foundation/sdk-stellar-core": "file:../../../wormhole-sdk-ts/platforms/stellar/protocols/core"
+    "@wormhole-foundation/sdk-stellar": "file:../../../wormhole-sdk-ts-packs/wormhole-foundation-sdk-stellar-1.20.0.tgz",
+    "@wormhole-foundation/sdk-stellar-core": "file:../../../wormhole-sdk-ts-packs/wormhole-foundation-sdk-stellar-core-1.20.0.tgz"
   }
 }

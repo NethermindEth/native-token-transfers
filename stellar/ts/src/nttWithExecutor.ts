@@ -103,13 +103,15 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
   /**
    * Transfers `amount` through `ntt` and pays the executor to relay it.
    *
-   * `amount` is the **whole** amount, referrer fee included: the wrapper takes
-   * the fee out of it on-chain from `quote.referrerFeeDbps` and bridges the
-   * rest, so `quote.referrerFee` and `quote.remainingAmount` are the route's
-   * preview of that same split rather than inputs. `remainingAmount` is exact —
-   * both sides truncate the fee to `min(8, sourceDecimals, peerDecimals)`
-   * decimals — while `referrerFee` is the route's *untrimmed* figure and can
-   * read slightly high.
+   * `amount` is the **whole** amount, referrer fee included. The quote states
+   * the fee as an absolute `transferTokenFee`, but the wrapper takes a rate: it
+   * computes the fee on-chain as `dbps` (tenths of a basis point) of `amount`
+   * and bridges the rest. The rate sent is the quoted fee over `amount`,
+   * rounded down, so the referrer is paid at most `quote.transferTokenFee` and
+   * the amount bridged is at least `quote.remainingAmount`; the shortfall is
+   * under `amount / 100_000` plus the dust the wrapper trims to
+   * `min(8, sourceDecimals, peerDecimals)` decimals. The wrapper has no
+   * native-token referrer fee, so a quote with `nativeTokenFee` is refused.
    *
    * `sender` alone authorizes every token movement — the referrer fee, the
    * manager's lock or burn and transceiver fees, and the executor's XLM fee,
@@ -137,11 +139,31 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
     if (new Date() >= quote.expires)
       throw new Error(`Quote expired at ${quote.expires.toISOString()}`);
 
-    // `dbps` crosses the ABI as a `u32` but has to fit the on-wire `u16` fee
-    // field, which is also what keeps the `Number` conversion below in range.
-    if (quote.referrerFeeDbps < 0n || quote.referrerFeeDbps > MAX_U16)
+    if (quote.nativeTokenFee !== 0n)
       throw new Error(
-        `Referrer fee ${quote.referrerFeeDbps} dbps does not fit the u16 wire field`
+        `The ${this.chain} wrapper pays the referrer in the transfer token only; ` +
+          `got a native token fee of ${quote.nativeTokenFee}`
+      );
+    if (quote.transferTokenFee < 0n || quote.transferTokenFee >= amount)
+      throw new Error(
+        `Transfer token fee ${quote.transferTokenFee} is not below the ${amount} sent`
+      );
+    if (quote.transferTokenFee + quote.remainingAmount !== amount)
+      throw new Error(
+        `The quote's fee ${quote.transferTokenFee} and remaining amount ` +
+          `${quote.remainingAmount} do not add up to the ${amount} sent`
+      );
+
+    // The wrapper takes the fee as a rate, so the quote's absolute fee becomes
+    // the largest `dbps` whose fee does not exceed it. `dbps` crosses the ABI
+    // as a `u32` but has to fit the on-wire `u16` fee field, which is also what
+    // keeps the `Number` conversion below in range.
+    const referrerFeeDbps =
+      (quote.transferTokenFee * DBPS_DENOMINATOR) / amount;
+    if (referrerFeeDbps > MAX_U16)
+      throw new Error(
+        `Transfer token fee ${quote.transferTokenFee} of ${amount} is ` +
+          `${referrerFeeDbps} dbps, which does not fit the u16 wire field`
       );
 
     // The wrapper pays the fee on Stellar in the transfer token, with a plain
@@ -171,7 +193,7 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
         nativeToScVal(amount, { type: "i128" }),
         structArg({ chain: chainIdArg(destination.chain), recipient }),
         structArg({
-          dbps: nativeToScVal(Number(quote.referrerFeeDbps), { type: "u32" }),
+          dbps: nativeToScVal(Number(referrerFeeDbps), { type: "u32" }),
           referrer: addressArg(referrer),
         }),
         structArg({
@@ -193,7 +215,7 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
       // transfer has to carry this call's sender, destination and
       // `should_queue` of false, and with the referrer fee it has to add up to
       // `amount`; its own moves then go to `transferPolicy`. The referrer fee
-      // is bounded by the quote's `dbps` of `amount`, which the wrapper rounds
+      // is bounded by the `dbps` of `amount` sent above, which the wrapper rounds
       // down, and the executor's XLM by the quoted cost.
       async (children) => {
         const native = nativeSacId(this.network);
@@ -238,10 +260,10 @@ export class StellarNttWithExecutor<N extends Network, C extends StellarChains>
             `The auth tree bridges ${bridged} and pays the referrer ` +
               `${referrerFee}, not the ${amount} sent`
           );
-        if (referrerFee * DBPS_DENOMINATOR > amount * quote.referrerFeeDbps)
+        if (referrerFee * DBPS_DENOMINATOR > amount * referrerFeeDbps)
           throw new Error(
             `The auth tree pays the referrer ${referrerFee}, above ` +
-              `${quote.referrerFeeDbps} dbps of the ${amount} sent`
+              `${referrerFeeDbps} dbps of the ${amount} sent`
           );
         if (relayFee > quote.estimatedCost)
           throw new Error(

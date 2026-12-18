@@ -86,18 +86,17 @@ const executor = (wrapper?: string) =>
 
 const AMOUNT = 1_000_000n;
 
-// `dbps` 500 over a 100_000 denominator is 0.5%: the wrapper takes 5_000 of the
-// amount above and bridges 995_000. Both numbers are the route's preview of the
-// split the contract makes itself.
+// A fee of 5_000 on the amount above is 0.5%, which the binding sends as `dbps`
+// 500 over a 100_000 denominator: the wrapper takes 5_000 and bridges 995_000.
 const quote = (): NttWithExecutor.Quote => ({
   signedQuote: new Uint8Array([1, 2, 3, 4]),
   relayInstructions: new Uint8Array([5, 6, 7, 8]),
   estimatedCost: 2_500_000n,
   payeeAddress: PAYEE_BYTES,
   referrer: { chain: "Stellar", address: new StellarAddress(REFERRER) },
-  referrerFee: 5_000n,
+  transferTokenFee: 5_000n,
+  nativeTokenFee: 0n,
   remainingAmount: 995_000n,
-  referrerFeeDbps: 500n,
   expires: new Date(Date.now() + 3_600_000),
   gasDropOff: 0n,
 });
@@ -212,19 +211,48 @@ describe("StellarNttWithExecutor transfer", () => {
     );
   });
 
+  /** The quote for a fee of `transferTokenFee` out of `AMOUNT`. */
+  const withFee = (transferTokenFee: bigint): NttWithExecutor.Quote => ({
+    ...quote(),
+    transferTokenFee,
+    remainingAmount: AMOUNT - transferTokenFee,
+  });
+  const dbps = async (transferTokenFee: bigint) =>
+    (await transfer(withFee(transferTokenFee))).args[4].dbps;
+
+  it("sends the quoted fee as a rate, rounded down", async () => {
+    // The wrapper takes a rate, not an amount. Rounding up would let it charge
+    // above the fee the quote states.
+    await expect(dbps(0n)).resolves.toEqual(0);
+    await expect(dbps(5_000n)).resolves.toEqual(500);
+    await expect(dbps(5_009n)).resolves.toEqual(500);
+    await expect(dbps(9n)).resolves.toEqual(0);
+  });
+
   it("rejects a referrer fee that does not fit the u16 wire field", async () => {
     // u16::MAX is the boundary the contract itself still accepts (fee.rs), so
     // the check has to reject above it and not at it.
-    const dbps = async (referrerFeeDbps: bigint) =>
-      (await transfer({ ...quote(), referrerFeeDbps })).args[4].dbps;
-    await expect(dbps(65_535n)).resolves.toEqual(65_535);
+    await expect(dbps(655_350n)).resolves.toEqual(65_535);
+    await expect(transfer(withFee(655_360n))).rejects.toThrow(
+      /does not fit the u16/
+    );
+  });
 
+  it("rejects a fee the amount cannot cover", async () => {
+    await expect(transfer(withFee(-1n))).rejects.toThrow(/is not below/);
+    await expect(transfer(withFee(AMOUNT))).rejects.toThrow(/is not below/);
+  });
+
+  it("rejects a quote whose split is not of the amount sent", async () => {
     await expect(
-      transfer({ ...quote(), referrerFeeDbps: 65_536n })
-    ).rejects.toThrow(/does not fit the u16/);
-    await expect(
-      transfer({ ...quote(), referrerFeeDbps: -1n })
-    ).rejects.toThrow(/does not fit the u16/);
+      transfer({ ...quote(), remainingAmount: 995_001n })
+    ).rejects.toThrow(/do not add up/);
+  });
+
+  it("rejects a native token fee, which the wrapper cannot pay", async () => {
+    await expect(transfer({ ...quote(), nativeTokenFee: 1n })).rejects.toThrow(
+      /transfer token only/
+    );
   });
 
   it("names a rejection against the wrapper's own error space", async () => {

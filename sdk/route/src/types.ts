@@ -25,10 +25,10 @@ import {
   isSourceFinalized,
   isSourceInitiated,
   nativeTokenId,
-  routes,
   signSendWait,
   toUniversal,
 } from "@wormhole-foundation/sdk-connect";
+import * as routes from "@wormhole-foundation/sdk-connect/routes";
 import { MultiTokenNtt, Ntt } from "@wormhole-foundation/sdk-definitions-ntt";
 import { trackAxelar, trackExecutor } from "./tracking.js";
 
@@ -48,13 +48,15 @@ export namespace NttRoute {
     token: string;
     manager: string;
     transceiver: TransceiverConfig[];
-    quoter?: string;
+    tokenDecimals?: number;
     isWrappedGasToken?: boolean;
     unwrapsOnRedeem?: boolean;
     svmShims?: {
       postMessageShimOverride?: string;
       verifyVaaShimOverride?: string;
     };
+    /** Estimated time of arrival in milliseconds. When specified, this value is used in quotes instead of the dynamic calculation. */
+    eta?: number;
   };
 
   export type Config = {
@@ -65,14 +67,11 @@ export namespace NttRoute {
   /** Options for Per-TransferRequest settings */
   export interface Options {
     automatic: boolean;
+    skipDstRateLimitCheck?: boolean;
   }
 
   export const ManualOptions: Options = {
     automatic: false,
-  };
-
-  export const AutomaticOptions: Options = {
-    automatic: true,
   };
 
   export type NormalizedParams = {
@@ -92,24 +91,10 @@ export namespace NttRoute {
     attestation: VAA<"Ntt:WormholeTransfer">;
   };
 
-  export type AutomaticAttestationReceipt = {
-    id: WormholeMessageId;
-    attestation:
-      | VAA<"Ntt:WormholeTransfer">
-      | VAA<"Ntt:WormholeTransferStandardRelayer">;
-  };
-
   export type ManualTransferReceipt<
     SC extends Chain = Chain,
     DC extends Chain = Chain,
   > = _TransferReceipt<ManualAttestationReceipt, SC, DC> & {
-    params: ValidatedParams;
-  };
-
-  export type AutomaticTransferReceipt<
-    SC extends Chain = Chain,
-    DC extends Chain = Chain,
-  > = _TransferReceipt<AutomaticAttestationReceipt, SC, DC> & {
     params: ValidatedParams;
   };
 
@@ -208,17 +193,25 @@ export namespace NttRoute {
           return {
             srcContracts: {
               token: srcFound.token,
+              tokenDecimals: srcFound.tokenDecimals,
               manager: srcFound.manager,
               transceiver: {
                 wormhole: srcFound.transceiver.find(
                   (v) => v.type === "wormhole"
                 )!.address,
               },
-              quoter: srcFound.quoter,
               svmShims: srcFound.svmShims,
+              eta: srcFound.eta,
+              peers: {
+                [dstFound.chain]: {
+                  manager: dstFound.manager,
+                  tokenDecimals: dstFound.tokenDecimals,
+                },
+              },
             },
             dstContracts: {
               token: dstFound.token,
+              tokenDecimals: dstFound.tokenDecimals,
               manager: dstFound.manager,
               transceiver: {
                 wormhole: dstFound.transceiver.find(
@@ -226,6 +219,12 @@ export namespace NttRoute {
                 )!.address,
               },
               svmShims: dstFound.svmShims,
+              peers: {
+                [srcFound.chain]: {
+                  manager: srcFound.manager,
+                  tokenDecimals: srcFound.tokenDecimals,
+                },
+              },
             },
           };
         }
@@ -249,7 +248,7 @@ export namespace NttRoute {
           tc.chain === srcManager.chain
       );
       if (found) {
-        const remote = tokens.find((tc) => tc.chain === dstChain);
+        const remote = tokens.find((tc: TokenConfig) => tc.chain === dstChain);
         if (!remote) {
           throw new Error(
             `Cannot find destination Ntt contracts in config for: ${address}`
@@ -257,13 +256,19 @@ export namespace NttRoute {
         }
         return {
           token: remote.unwrapsOnRedeem ? "native" : remote.token,
+          tokenDecimals: remote.tokenDecimals,
           manager: remote.manager,
           transceiver: {
             wormhole: remote.transceiver.find((v) => v.type === "wormhole")!
               .address,
           },
-          quoter: remote.quoter,
           svmShims: remote.svmShims,
+          peers: {
+            [found.chain]: {
+              manager: found.manager,
+              tokenDecimals: found.tokenDecimals,
+            },
+          },
         };
       }
     }
@@ -469,13 +474,23 @@ export namespace MultiTokenNttRoute {
     return gasLimit;
   }
 
+  /**
+   * Reads the destination chain's inbound rate limit for the given token and
+   * source chain. Always returns `currentCapacity` (the amount that can be
+   * transferred right now) when a rate limit is configured, and additionally a
+   * `DestinationCapacityWarning` when the received amount is close enough to the
+   * capacity that the transfer is likely to be queued/delayed.
+   */
   export async function checkRateLimit<N extends Network>(
     destinationNtt: MultiTokenNtt<N, Chain>,
     fromChain: Chain,
     originalTokenId: MultiTokenNtt.OriginalTokenId,
     receivedAmount: amount.Amount,
     duration: bigint
-  ): Promise<QuoteWarning[] | undefined> {
+  ): Promise<{
+    warnings?: QuoteWarning[];
+    currentCapacity?: amount.Amount;
+  }> {
     if (duration > 0n) {
       const inboundLimit = await destinationNtt.getInboundLimit(
         originalTokenId,
@@ -488,22 +503,28 @@ export namespace MultiTokenNttRoute {
           fromChain
         );
 
-        if (
+        const currentCapacity = amount.fromBaseUnits(
+          capacity,
+          receivedAmount.decimals
+        );
+
+        const warnings: QuoteWarning[] | undefined =
           NttRoute.isCapacityThresholdExceeded(
             amount.units(receivedAmount),
             capacity
           )
-        ) {
-          return [
-            {
-              type: "DestinationCapacityWarning",
-              delayDurationSec: Number(duration),
-            },
-          ];
-        }
+            ? [
+                {
+                  type: "DestinationCapacityWarning",
+                  delayDurationSec: Number(duration),
+                },
+              ]
+            : undefined;
+
+        return { warnings, currentCapacity };
       }
     }
-    return undefined;
+    return {};
   }
 
   export async function isWrappedToken<N extends Network>(
@@ -544,13 +565,12 @@ export namespace MultiTokenNttRoute {
     };
   }
 
-  export async function complete<N extends Network, R extends TransferReceipt>(
-    signer: Signer,
-    chain: ChainContext<N>,
-    receipt: R
-  ): Promise<R> {
+  export async function buildCompleteXfer<
+    N extends Network,
+    R extends TransferReceipt,
+  >(chain: ChainContext<N>, receipt: R) {
     if (!isAttested(receipt) && !isFailed(receipt)) {
-      if (isRedeemed(receipt)) return receipt;
+      if (isRedeemed(receipt)) return null;
       throw new Error(
         "The source must be finalized in order to complete the transfer"
       );
@@ -576,19 +596,45 @@ export namespace MultiTokenNttRoute {
 
     const wormholeAttested = await ntt.transceiverAttestedToMessage(
       receipt.from,
-      receipt.attestation.attestation.payload.nttManagerPayload,
+      (receipt as any).attestation.attestation.payload.nttManagerPayload,
       wormhole.index
     );
     if (wormholeAttested) {
       // already attested by the wormhole transceiver
-      return receipt;
+      return null;
     }
 
-    const completeXfer = ntt.redeem(receipt.attestation.attestation);
+    return ntt.redeem((receipt as any).attestation.attestation);
+  }
 
-    await signSendWait(chain, completeXfer, signer);
+  export async function complete<N extends Network, R extends TransferReceipt>(
+    signer: Signer,
+    chain: ChainContext<N>,
+    receipt: R
+  ): Promise<R> {
+    const xfer = await buildCompleteXfer(chain, receipt);
+    if (!xfer) return receipt;
+
+    await signSendWait(chain, xfer, signer);
 
     return receipt;
+  }
+
+  export async function buildFinalizeXfer<
+    N extends Network,
+    R extends TransferReceipt,
+  >(chain: ChainContext<N>, receipt: R) {
+    const {
+      attestation: { attestation: vaa },
+    } = receipt as any;
+
+    const ntt = await chain.getProtocol("MultiTokenNtt", {
+      multiTokenNtt: receipt.params.normalizedParams.destinationContracts,
+    });
+    return ntt.completeInboundQueuedTransfer(
+      receipt.from,
+      vaa.payload.nttManagerPayload
+    );
   }
 
   export async function finalize<N extends Network, R extends TransferReceipt>(
@@ -602,18 +648,8 @@ export namespace MultiTokenNttRoute {
       );
     }
 
-    const {
-      attestation: { attestation: vaa },
-    } = receipt;
-
-    const ntt = await chain.getProtocol("MultiTokenNtt", {
-      multiTokenNtt: receipt.params.normalizedParams.destinationContracts,
-    });
-    const completeTransfer = ntt.completeInboundQueuedTransfer(
-      receipt.from,
-      vaa.payload.nttManagerPayload
-    );
-    const finalizeTxids = await signSendWait(chain, completeTransfer, signer);
+    const xfer = await buildFinalizeXfer(chain, receipt);
+    const finalizeTxids = await signSendWait(chain, xfer, signer);
     return {
       ...receipt,
       state: TransferState.DestinationFinalized,

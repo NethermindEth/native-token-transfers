@@ -6,20 +6,14 @@ local(['sed','-i.bak','s/{chainId: vaa.ChainIDEthereum, addr: "00000000000000000
 
 load(".wormhole/Tiltfile", "namespace", "k8s_yaml_with_ns")
 
-# Registry for pre-built images (speeds up CI builds via layer caching)
-REGISTRY = "ghcr.io/wormhole-foundation/native-token-transfers"
-
-# Solana deploy - uses cache_from for faster CI builds
-# Note: Must use 'builder' target (not 'export') because Dockerfile.test-validator
-# copies from ntt-solana-contract and needs the full builder filesystem
+# Solana deploy
 docker_build(
     ref = "ntt-solana-contract",
     context = "./",
-    only = ["./sdk", "./solana"],
+    only = ["./sdk", "./solana", "./cli/package.json", "./sui/ts/package.json", "./xrpl/ts/package.json", "./evm/ts/package.json", "./package.json", "./bun.lock", "./bunfig.toml", "./tsconfig.json", "./tsconfig.esm.json"],
     ignore=["./sdk/__tests__", "./sdk/Dockerfile", "./sdk/ci.yaml", "./sdk/**/dist", "./sdk/node_modules", "./sdk/**/node_modules"],
     target = "builder",
     dockerfile = "./solana/Dockerfile",
-    cache_from = [REGISTRY + "/ntt-solana-contract:latest"],
 )
 docker_build(
     ref = "solana-test-validator",
@@ -36,24 +30,25 @@ k8s_resource(
     ],
 )
 
-# EVM build - uses cache_from for faster CI builds
+# EVM build
 docker_build(
     ref = "ntt-evm-contract",
     context = "./evm",
     dockerfile = "./evm/Dockerfile",
-    cache_from = [REGISTRY + "/ntt-evm-contract:latest"],
 )
 
 # CI tests
 docker_build(
     ref = "ntt-ci",
     context = "./",
-    only=["./sdk", "./package.json", "./package-lock.json", "jest.config.ts", "tsconfig.json", "tsconfig.esm.json", "tsconfig.cjs.json", "tsconfig.test.json"],
+    only=["./sdk", "./cli/package.json", "./sui/ts/package.json", "./xrpl/ts/package.json", "./package.json", "./bun.lock", "./bunfig.toml", "jest.config.ts", "tsconfig.json", "tsconfig.esm.json", "tsconfig.test.json"],
     dockerfile = "./sdk/Dockerfile",
 )
 k8s_yaml_with_ns("./sdk/ci.yaml")
 k8s_resource(
     "ntt-ci-tests",
     labels = ["ntt"],
-    resource_deps = ["eth-devnet", "eth-devnet2", "solana-devnet", "guardian", "relayer-engine", "wormchain"],
+    # relayer-engine transitively depends on guardian, which depends on eth-devnet, eth-devnet2,
+    # solana-devnet, and wormchain. The init container in ci.yaml does the real health checks.
+    resource_deps = ["relayer-engine"],
 )
