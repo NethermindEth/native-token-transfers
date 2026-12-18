@@ -1,11 +1,22 @@
-import { registerProtocol } from "@wormhole-foundation/sdk-definitions";
+import {
+  protocolIsRegistered,
+  registerProtocol,
+} from "@wormhole-foundation/sdk-definitions";
+import { register as registerDefinitions } from "@wormhole-foundation/sdk-definitions-ntt";
 import { _platform } from "@wormhole-foundation/sdk-stellar";
 import { StellarNtt } from "./ntt.js";
 import { StellarNttWithExecutor } from "./nttWithExecutor.js";
-import "@wormhole-foundation/sdk-definitions-ntt";
 
-registerProtocol(_platform, "Ntt", StellarNtt);
-registerProtocol(_platform, "NttWithExecutor", StellarNttWithExecutor);
+/** Explicitly register Stellar NTT protocols. Idempotent — safe to call multiple times. */
+export function register(): void {
+  registerDefinitions();
+  if (!protocolIsRegistered(_platform, "Ntt")) {
+    registerProtocol(_platform, "Ntt", StellarNtt);
+  }
+  if (!protocolIsRegistered(_platform, "NttWithExecutor")) {
+    registerProtocol(_platform, "NttWithExecutor", StellarNttWithExecutor);
+  }
+}
 
 export * from "./address.js";
 export * from "./constants.js";

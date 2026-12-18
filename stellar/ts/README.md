@@ -8,6 +8,14 @@
 npm install @wormhole-foundation/sdk-stellar-ntt @stellar/stellar-sdk
 ```
 
+Importing the package registers nothing. Call `register()` once before asking the SDK for the `Ntt` or `NttWithExecutor` protocol on Stellar, as with the other NTT platform packages:
+
+```ts
+import { register } from "@wormhole-foundation/sdk-stellar-ntt";
+
+register();
+```
+
 `@stellar/stellar-sdk` is a peer dependency, as it is for `@wormhole-foundation/sdk-stellar`, so the app installs the one copy that the binding and the platform share. The binding builds transactions that the platform's RPC client checks with `instanceof`, which fails across two copies.
 
 ## Bound an RPC client you build

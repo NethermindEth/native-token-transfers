@@ -22,7 +22,10 @@ import {
   UniversalAddress,
   createVAA,
 } from "@wormhole-foundation/sdk-definitions";
-import { Ntt } from "@wormhole-foundation/sdk-definitions-ntt";
+import {
+  Ntt,
+  register as registerDefinitions,
+} from "@wormhole-foundation/sdk-definitions-ntt";
 import {
   StellarAddress,
   StellarPlatform,
@@ -109,6 +112,9 @@ const message: Ntt.Message = {
     additionalPayload: new Uint8Array(),
   },
 };
+
+// The NTT payload layouts are registered by an explicit call, not on import.
+registerDefinitions();
 
 const attestation = createVAA("Ntt:WormholeTransfer", {
   emitterChain: "Ethereum",

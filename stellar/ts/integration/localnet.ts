@@ -40,6 +40,7 @@ import {
 import type { VAA } from "@wormhole-foundation/sdk-definitions";
 import { mocks } from "@wormhole-foundation/sdk-definitions/testing";
 import type { Ntt } from "@wormhole-foundation/sdk-definitions-ntt";
+import { register as registerDefinitions } from "@wormhole-foundation/sdk-definitions-ntt";
 import {
   StellarAddress,
   StellarPlatform,
@@ -435,6 +436,8 @@ export function inboundVaa(args: {
   recipientNttManager: Uint8Array;
   nttManagerPayload: Ntt.Message;
 }): VAA<"Ntt:WormholeTransfer"> {
+  // The payload layouts are registered by an explicit call, not on import.
+  registerDefinitions();
   const signed = guardians.addSignatures(
     createVAA("Ntt:WormholeTransfer", {
       guardianSet: 0,

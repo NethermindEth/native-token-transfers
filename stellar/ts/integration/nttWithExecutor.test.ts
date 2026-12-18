@@ -194,9 +194,9 @@ describe("ntt-with-executor", () => {
         chain: "Stellar",
         address: new StellarAddress(referrer.publicKey()),
       },
-      referrerFee: (AMOUNT * referrerFeeDbps) / 100_000n,
+      transferTokenFee: (AMOUNT * referrerFeeDbps) / 100_000n,
+      nativeTokenFee: 0n,
       remainingAmount: AMOUNT - (AMOUNT * referrerFeeDbps) / 100_000n,
-      referrerFeeDbps,
       expires: new Date(Number(expiry) * 1000),
       gasDropOff: 0n,
     };
