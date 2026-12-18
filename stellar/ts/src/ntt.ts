@@ -1163,15 +1163,10 @@ const TRANSFER_METHODS: readonly string[] = [
 /** Roughly a day of ~5-second ledgers, to accept an ownership offer in. */
 const OWNERSHIP_OFFER_LEDGERS = 17280;
 
-/**
- * Returns the manager message an attestation carries, with the chain that sent it.
- * A standard-relayer VAA wraps the transceiver message one level deeper.
- */
+/** Returns the manager message an attestation carries, with the chain that sent it. */
 const managerMessage = (attestation: Ntt.Attestation): [Chain, Ntt.Message] => [
   attestation.emitterChain,
-  (attestation.payloadName === "WormholeTransfer"
-    ? attestation.payload
-    : attestation.payload["payload"])["nttManagerPayload"],
+  attestation.payload.nttManagerPayload,
 ];
 
 const digestOf = (attestation: Ntt.Attestation): Uint8Array =>
