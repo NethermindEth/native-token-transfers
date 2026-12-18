@@ -9,15 +9,14 @@ import {
   TransferState,
   Wormhole,
   amount,
-  routes,
   signSendWait,
   finality,
   guardians,
   isNative,
 } from "@wormhole-foundation/sdk-connect";
-import "@wormhole-foundation/sdk-definitions-ntt";
-import { MultiTokenNttRoute, NttRoute } from "./types.js";
+import * as routes from "@wormhole-foundation/sdk-connect/routes";
 import { MultiTokenNtt } from "@wormhole-foundation/sdk-definitions-ntt";
+import { MultiTokenNttRoute, NttRoute } from "./types.js";
 
 type Op = routes.Options;
 type Tp = routes.TransferParams<Op>;
@@ -216,7 +215,7 @@ export class MultiTokenNttManualRoute<N extends Network>
     });
 
     const duration = await destinationNtt.getRateLimitDuration();
-    const warnings = await MultiTokenNttRoute.checkRateLimit(
+    const { warnings } = await MultiTokenNttRoute.checkRateLimit(
       destinationNtt,
       fromChain.chain,
       params.normalizedParams.originalTokenId,

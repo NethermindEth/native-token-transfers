@@ -8,13 +8,15 @@ import evm from "@wormhole-foundation/sdk/evm";
 import solana from "@wormhole-foundation/sdk/solana";
 
 // register protocol implementations
-import "@wormhole-foundation/sdk-evm-ntt";
-import "@wormhole-foundation/sdk-solana-ntt";
+import { register as registerDefinitionsNtt } from "@wormhole-foundation/sdk-definitions-ntt";
+import { register as registerEvmNtt } from "@wormhole-foundation/sdk-evm-ntt";
+import { register as registerSolanaNtt } from "@wormhole-foundation/sdk-solana-ntt";
 
-import {
-  nttAutomaticRoute,
-  nttManualRoute,
-} from "@wormhole-foundation/sdk-route-ntt";
+registerDefinitionsNtt();
+registerEvmNtt();
+registerSolanaNtt();
+
+import { nttManualRoute } from "@wormhole-foundation/sdk-route-ntt";
 import { NttTokens } from "./consts.js";
 import { getSigner } from "./helpers.js";
 
@@ -27,10 +29,7 @@ import { getSigner } from "./helpers.js";
   const srcSigner = await getSigner(src);
   const dstSigner = await getSigner(dst);
 
-  const resolver = wh.resolver([
-    nttManualRoute({ tokens: NttTokens }),
-    nttAutomaticRoute({ tokens: NttTokens }),
-  ]);
+  const resolver = wh.resolver([nttManualRoute({ tokens: NttTokens })]);
 
   const { chain, token } = NttTokens.Test[0]!;
   const sendToken = Wormhole.tokenId(chain, token);

@@ -1,11 +1,26 @@
-import { registerPayloadTypes } from "@wormhole-foundation/sdk-definitions";
+import {
+  registerPayloadTypes,
+  payloadFactory,
+  composeLiteral,
+} from "@wormhole-foundation/sdk-definitions";
 import {
   multiTokenNttNamedPayloads,
   nttNamedPayloads,
 } from "./layouts/index.js";
 
-registerPayloadTypes("Ntt", nttNamedPayloads);
-registerPayloadTypes("MultiTokenNtt", multiTokenNttNamedPayloads);
+/** Explicitly register NTT payload types. Idempotent — safe to call multiple times. */
+export function register(): void {
+  if (!payloadFactory.has(composeLiteral("Ntt", nttNamedPayloads[0]![0]))) {
+    registerPayloadTypes("Ntt", nttNamedPayloads);
+  }
+  if (
+    !payloadFactory.has(
+      composeLiteral("MultiTokenNtt", multiTokenNttNamedPayloads[0]![0])
+    )
+  ) {
+    registerPayloadTypes("MultiTokenNtt", multiTokenNttNamedPayloads);
+  }
+}
 
 export * from "./ntt.js";
 export * from "./nttWithExecutor.js";

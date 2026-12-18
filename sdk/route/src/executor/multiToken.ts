@@ -7,41 +7,42 @@ import {
   TokenId,
   TransactionId,
   TransferState,
+  UnsignedTransaction,
   Wormhole,
   amount,
   canonicalAddress,
   finality,
+  isDestinationQueued,
   isNative,
   nativeTokenId,
-  routes,
   signSendWait,
   relayInstructionsLayout,
   deserializeLayout,
   guardians,
   UniversalAddress,
+  Platform,
   chainToPlatform,
   encoding,
   serializeLayout,
   signedQuoteLayout,
   toChainId,
 } from "@wormhole-foundation/sdk-connect";
-import "@wormhole-foundation/sdk-definitions-ntt";
+import * as routes from "@wormhole-foundation/sdk-connect/routes";
 import { MultiTokenNttRoute, NttRoute } from "../types.js";
 import {
   MultiTokenNtt,
   MultiTokenNttWithExecutor,
   Ntt,
-  NttWithExecutor,
 } from "@wormhole-foundation/sdk-definitions-ntt";
 import {
   calculateReferrerFee,
   Capabilities,
+  collectTransactions,
   fetchCapabilities,
   fetchSignedQuote,
   fetchStatus,
 } from "./utils.js";
 import { getDefaultReferrerAddress } from "./consts.js";
-import { NttExecutorRoute } from "./executor.js";
 
 export namespace MultiTokenNttExecutorRoute {
   export type Config = {
@@ -50,7 +51,23 @@ export namespace MultiTokenNttExecutorRoute {
     axelarGasMultiplier?: number | "auto";
   };
 
-  export type ReferrerFeeConfig = NttExecutorRoute.ReferrerFeeConfig;
+  export type ReferrerFeeConfig = {
+    feeDbps: bigint;
+    referrerAddresses?: Partial<Record<Platform, string>>;
+    perTokenOverrides?: Partial<
+      Record<
+        Chain,
+        Record<
+          string,
+          {
+            referrerFeeDbps?: bigint;
+            gasLimit?: bigint;
+            msgValue?: bigint;
+          }
+        >
+      >
+    >;
+  };
 }
 
 type Op = MultiTokenNttRoute.Options;
@@ -59,7 +76,15 @@ type Vr = routes.ValidationResult<Op>;
 
 type Vp = MultiTokenNttRoute.ValidatedParams;
 
-type Q = routes.Quote<Op, Vp, MultiTokenNttWithExecutor.Quote>;
+// Route-specific quote details. Extends the executor quote with the
+// destination chain's current inbound rate-limit capacity so consumers can
+// always surface "how much can be transferred right now", even when the
+// transfer isn't large enough to trigger a DestinationCapacityWarning.
+type QuoteDetails = MultiTokenNttWithExecutor.Quote & {
+  currentInboundCapacity?: amount.Amount;
+};
+
+type Q = routes.Quote<Op, Vp, QuoteDetails>;
 type QR = routes.QuoteResult<Op, Vp>;
 
 type R = MultiTokenNttRoute.TransferReceipt;
@@ -287,15 +312,19 @@ export class MultiTokenNttExecutorRoute<N extends Network>
       });
 
       const duration = await destinationNtt.getRateLimitDuration();
-      const warnings = await MultiTokenNttRoute.checkRateLimit(
-        destinationNtt,
-        fromChain.chain,
-        params.normalizedParams.originalTokenId,
-        receivedAmount,
-        duration
-      );
+      const { warnings, currentCapacity } =
+        await MultiTokenNttRoute.checkRateLimit(
+          destinationNtt,
+          fromChain.chain,
+          params.normalizedParams.originalTokenId,
+          receivedAmount,
+          duration
+        );
       if (warnings) {
         result.warnings = warnings;
+      }
+      if (currentCapacity) {
+        result.details.currentInboundCapacity = currentCapacity;
       }
 
       return result;
@@ -385,17 +414,21 @@ export class MultiTokenNttExecutorRoute<N extends Network>
   async fetchExecutorQuote(
     request: routes.RouteTransferRequest<N>,
     params: Vp
-  ): Promise<NttWithExecutor.Quote> {
+  ): Promise<
+    Omit<
+      MultiTokenNttWithExecutor.Quote,
+      "deliveryPrice" | "transceiverInstructions"
+    >
+  > {
     const { fromChain, toChain } = request;
 
     const referrer = this.getReferrerAddress(fromChain);
 
-    const { referrerFee, remainingAmount, referrerFeeDbps } =
-      calculateReferrerFee(
-        params.normalizedParams.amount,
-        params.normalizedParams.referrerFeeDbps ?? 0n,
-        request.destination.decimals
-      );
+    const { remainingAmount, referrerFeeDbps } = calculateReferrerFee(
+      params.normalizedParams.amount,
+      params.normalizedParams.referrerFeeDbps ?? 0n,
+      request.destination.decimals
+    );
     if (remainingAmount <= 0n) {
       throw new Error("Amount after fee <= 0");
     }
@@ -462,7 +495,6 @@ export class MultiTokenNttExecutorRoute<N extends Network>
       estimatedCost,
       payeeAddress: signedQuote.quote.payeeAddress,
       referrer,
-      referrerFee,
       remainingAmount,
       referrerFeeDbps,
       expires: signedQuote.quote.expiryTime,
@@ -497,19 +529,17 @@ export class MultiTokenNttExecutorRoute<N extends Network>
     return { deliveryPrice, transceiverInstructions };
   }
 
-  async initiate(
+  async _buildInitiateXfer(
     request: routes.RouteTransferRequest<N>,
-    signer: Signer,
-    quote: Q,
-    to: ChainAddress
-  ): Promise<R> {
+    sender: ChainAddress,
+    to: ChainAddress,
+    quote: Q
+  ) {
     if (!quote.details) {
       throw new Error("Missing quote details");
     }
 
     const { details, params } = quote;
-
-    const { fromChain } = request;
 
     const relayInstructions = deserializeLayout(
       relayInstructionsLayout,
@@ -526,23 +556,54 @@ export class MultiTokenNttExecutorRoute<N extends Network>
       }
     });
 
-    const sender = Wormhole.parseAddress(signer.chain(), signer.address());
+    const senderAddress = Wormhole.parseAddress(
+      sender.chain,
+      sender.address.toString()
+    );
 
-    const multiTokenNttWithExecutor = await fromChain.getProtocol(
+    const multiTokenNttWithExecutor = await request.fromChain.getProtocol(
       "MultiTokenNttWithExecutor",
       {
         multiTokenNtt: params.normalizedParams.sourceContracts,
       }
     );
 
-    const initTransfer = multiTokenNttWithExecutor.transfer(
-      sender,
+    return multiTokenNttWithExecutor.transfer(
+      senderAddress,
       to,
       request.source.id,
       amount.units(params.normalizedParams.amount),
       details
     );
-    const txids = await signSendWait(fromChain, initTransfer, signer);
+  }
+
+  async buildInitiateTransactions(
+    request: routes.RouteTransferRequest<N>,
+    sender: ChainAddress,
+    recipient: ChainAddress,
+    quote: Q
+  ): Promise<UnsignedTransaction<N, Chain>[]> {
+    const xfer = await this._buildInitiateXfer(
+      request,
+      sender,
+      recipient,
+      quote
+    );
+    const txs = await collectTransactions(xfer);
+    return txs as UnsignedTransaction<N, Chain>[];
+  }
+
+  async initiate(
+    request: routes.RouteTransferRequest<N>,
+    signer: Signer,
+    quote: Q,
+    to: ChainAddress
+  ): Promise<R> {
+    const sender = Wormhole.chainAddress(signer.chain(), signer.address());
+    const xfer = await this._buildInitiateXfer(request, sender, to, quote);
+
+    const { fromChain } = request;
+    const txids = await signSendWait(fromChain, xfer, signer);
 
     // Status the transfer immediately before returning
     let statusAttempts = 0;
@@ -577,9 +638,22 @@ export class MultiTokenNttExecutorRoute<N extends Network>
       to: to.chain,
       state: TransferState.SourceInitiated,
       originTxs: txids,
-      params,
+      params: quote.params,
       trackingInfo: { transceiverAttested: {} },
     };
+  }
+
+  async buildCompleteTransactions(
+    sender: ChainAddress,
+    receipt: R
+  ): Promise<UnsignedTransaction<N, Chain>[]> {
+    const xfer = await MultiTokenNttRoute.buildCompleteXfer(
+      this.wh.getChain(receipt.to),
+      receipt
+    );
+    if (!xfer) return [];
+    const txs = await collectTransactions(xfer);
+    return txs as UnsignedTransaction<N, Chain>[];
   }
 
   async complete(signer: Signer, receipt: R): Promise<R> {
@@ -600,6 +674,24 @@ export class MultiTokenNttExecutorRoute<N extends Network>
       this.wh,
       this.staticConfig.contracts
     );
+  }
+
+  async buildFinalizeTransactions(
+    sender: ChainAddress,
+    receipt: R
+  ): Promise<UnsignedTransaction<N, Chain>[]> {
+    if (!isDestinationQueued(receipt)) {
+      throw new Error(
+        "The transfer must be destination queued in order to finalize"
+      );
+    }
+
+    const xfer = await MultiTokenNttRoute.buildFinalizeXfer(
+      this.wh.getChain(receipt.to),
+      receipt
+    );
+    const txs = await collectTransactions(xfer);
+    return txs as UnsignedTransaction<N, Chain>[];
   }
 
   async finalize(signer: Signer, receipt: R): Promise<R> {
