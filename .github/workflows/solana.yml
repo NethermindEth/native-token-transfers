@@ -136,6 +136,9 @@ jobs:
           path: ./solana/node_modules/
           key: node-modules-${{ runner.os }}-build-${{ env.node-version }}
 
+      # Packs the fork's SDK packages that `bun install` resolves through `file:`.
+      - uses: ./.github/actions/setup-stellar-sdk
+
       - name: Install node_modules
         run: make node_modules
         shell: bash
