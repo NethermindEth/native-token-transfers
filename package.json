@@ -37,11 +37,11 @@
     "ts-jest": "^29.1.2",
     "tsx": "^4.7.2",
     "typescript": "^5.1.1",
-    "@wormhole-foundation/sdk-base": "file:../wormhole-sdk-ts/core/base",
-    "@wormhole-foundation/sdk-definitions": "file:../wormhole-sdk-ts/core/definitions",
-    "@wormhole-foundation/sdk-connect": "file:../wormhole-sdk-ts/connect",
-    "@wormhole-foundation/sdk-stellar": "file:../wormhole-sdk-ts/platforms/stellar",
-    "@wormhole-foundation/sdk-stellar-core": "file:../wormhole-sdk-ts/platforms/stellar/protocols/core"
+    "@wormhole-foundation/sdk-base": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-base-1.20.0.tgz",
+    "@wormhole-foundation/sdk-definitions": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-definitions-1.20.0.tgz",
+    "@wormhole-foundation/sdk-connect": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-connect-1.20.0.tgz",
+    "@wormhole-foundation/sdk-stellar": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-stellar-1.20.0.tgz",
+    "@wormhole-foundation/sdk-stellar-core": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-stellar-core-1.20.0.tgz"
   },
   "workspaces": [
     "sdk/definitions",
@@ -58,11 +58,11 @@
     "@types/jest": "^29.5.12",
     "@wormhole-foundation/sdk-sui": "6.2.0",
     "@wormhole-foundation/sdk-sui-core": "6.2.0",
-    "@wormhole-foundation/sdk-base": "file:../wormhole-sdk-ts/core/base",
-    "@wormhole-foundation/sdk-definitions": "file:../wormhole-sdk-ts/core/definitions",
-    "@wormhole-foundation/sdk-connect": "file:../wormhole-sdk-ts/connect",
-    "@wormhole-foundation/sdk-stellar": "file:../wormhole-sdk-ts/platforms/stellar",
-    "@wormhole-foundation/sdk-stellar-core": "file:../wormhole-sdk-ts/platforms/stellar/protocols/core"
+    "@wormhole-foundation/sdk-base": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-base-1.20.0.tgz",
+    "@wormhole-foundation/sdk-definitions": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-definitions-1.20.0.tgz",
+    "@wormhole-foundation/sdk-connect": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-connect-1.20.0.tgz",
+    "@wormhole-foundation/sdk-stellar": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-stellar-1.20.0.tgz",
+    "@wormhole-foundation/sdk-stellar-core": "file:../wormhole-sdk-ts-packs/wormhole-foundation-sdk-stellar-core-1.20.0.tgz"
   },
   "dependencies": {
     "@wormhole-foundation/sdk-sui": "6.2.0",
