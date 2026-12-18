@@ -1,0 +1,46 @@
+name: "Setup Stellar SDK packages"
+description: >-
+  Builds the Wormhole SDK packages that carry Stellar support from the
+  NethermindEth fork and packs them where the `file:` specifiers in
+  package.json expect them. Run it before `bun ci`.
+
+# The root package.json overrides sdk-base, sdk-definitions and sdk-connect
+# (which register the Stellar chain) and adds sdk-stellar and sdk-stellar-core,
+# all as tarballs in `../wormhole-sdk-ts-packs`. Tarballs, not directories: bun
+# installs a `file:` directory with its own nested copy of every dependency, so
+# each SDK package would get a private sdk-definitions and the address and
+# protocol registries would no longer be shared.
+#
+# Delete this action, its uses and the `file:` specifiers once the Stellar
+# packages are published upstream.
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check out the Stellar SDK packages
+      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      with:
+        repository: NethermindEth/wormhole-sdk-ts
+        # Tip of the `Stellar` branch: upstream SDK 6.2.0 plus Stellar. Move it
+        # whenever the SDK version in package.json moves.
+        ref: bb3f65ff2aba2cc996c119d79f30cd963432b0bb
+        path: wormhole-sdk-ts-src
+        persist-credentials: false
+    # actions/checkout cannot write above the workspace, hence the move.
+    - name: Move it beside this checkout
+      shell: bash
+      run: mv wormhole-sdk-ts-src ../wormhole-sdk-ts
+    # Only the packages this repository consumes are built, because a full
+    # build fails on sdk-icons, which nothing here imports.
+    - name: Build and pack the Stellar SDK packages
+      shell: bash
+      working-directory: ../wormhole-sdk-ts
+      run: |
+        npm ci
+        npx turbo build \
+          --filter=@wormhole-foundation/sdk-stellar... \
+          --filter=@wormhole-foundation/sdk-stellar-core...
+        mkdir -p ../wormhole-sdk-ts-packs
+        for dir in core/base core/definitions connect platforms/stellar platforms/stellar/protocols/core; do
+          (cd "$dir" && npm pack --pack-destination "$GITHUB_WORKSPACE/../wormhole-sdk-ts-packs")
+        done

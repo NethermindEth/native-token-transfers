@@ -27,6 +27,8 @@ jobs:
           node-version: 24.11.0
           registry-url: "https://registry.npmjs.org"
           # Node required for npm publish with OIDC (npm CLI 11.5.1+)
+      # Packs the fork's SDK packages that `bun ci` resolves through `file:`.
+      - uses: ./.github/actions/setup-stellar-sdk
       - run: bun ci
       - run: bun run version ${INPUTS_VERSION}
         env:
